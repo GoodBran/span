@@ -1,0 +1,33 @@
+<h1>Turn off IPv6 for sharing</h1>
+<p class="lead">If a shared phone, tablet or TV isn’t using Span, IPv6 is the first thing to check. Sharing works over IPv4 only, so turn off IPv6 on your router.</p>
+<p>This is only for devices you share with. If you use Span just on your Mac, leave your router as it is.</p>
+<h2 id="why">Why IPv6 gets around Span</h2>
+<p>When you set a device’s <strong>Router</strong> and <strong>DNS</strong> to your Mac, you change its IPv4 settings. Your router can still give the same device an IPv6 address, an IPv6 route and its own DNS server. Apps that use those go straight to the internet and skip your Mac.</p>
+<p>It often looks like sharing half works. Some apps or sites go through Span, and others show your usual location.</p>
+<h2 id="check">Check the device</h2>
+<p>Open the device’s Wi-Fi or network details and look for an IPv6 address.</p>
+<ul>
+  <li>An address that starts with <strong>2</strong> or <strong>3</strong> is a public one. The device can use IPv6 to get around Span.</li>
+  <li>An address that starts with <strong>fe80</strong> only works inside your network. Every device can have one, and it’s harmless.</li>
+</ul>
+<p>If the device doesn’t show its addresses, open <a href="https://test-ipv6.com/">test-ipv6.com</a> in its browser. It tells you whether IPv6 is working.</p>
+<h2 id="router">Turn it off on the router</h2>
+<p><strong>This changes your whole network, so read <a href="#before">when to leave it on</a> first.</strong></p>
+<ol>
+  <li>Open your router’s app or settings page and find <strong>IPv6</strong>. It’s often under Internet, WAN, LAN or Advanced.</li>
+  <li>Write down the current setting so you can restore it.</li>
+  <li>Set IPv6 to <strong>Off</strong> or <strong>Disabled</strong>, then save. Restart the router if it asks you to.</li>
+  <li>Turn Wi-Fi off and on again on each shared device, or restart it, so it drops its old address.</li>
+  <li>Check the device again. The address that started with 2 or 3 should be gone.</li>
+</ol>
+<p>Many phones and TVs have no IPv6 switch of their own, which is why the router is the place to do this. On a computer, you can turn IPv6 off in its network settings and leave the router alone.</p>
+<h2 id="before">When to leave it on</h2>
+<p>Some internet providers carry IPv4 traffic over IPv6. You may see this called DS-Lite, MAP-E or MAP-T. With one of these, turning off IPv6 completely can cut off your internet connection.</p>
+<p>If your router has separate settings for the local network, turn off IPv6 there and leave the internet side on. Look for <strong>Router Advertisement</strong> and <strong>DHCPv6</strong> under LAN. If there’s only one switch, or you aren’t sure, ask your provider first. If the internet stops working after the change, put the original setting back.</p>
+<h2 id="still">If the device still isn’t using Span</h2>
+<ul>
+  <li>Check that both <strong>Router</strong> and <strong>DNS</strong> on the device are set to the address Span shows for your Mac.</li>
+  <li>With <strong>Selected devices</strong>, check that the device’s IPv4 address matches the one saved in Span.</li>
+  <li>Turn off Private DNS, DNS apps and other VPNs on the device. Encrypted DNS can bypass the Mac too.</li>
+</ul>
+<p>The <a href="/support/#gateway">sharing steps</a> cover the full setup. When you stop sharing for good, restore each device’s settings and turn IPv6 back on.</p>

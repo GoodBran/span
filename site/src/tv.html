@@ -1,0 +1,38 @@
+<h1>Use Span on your TV</h1>
+<p class="lead">Your TV doesn’t need its own proxy app. Share the connection from your Mac, then change two network settings on the TV.</p>
+<h2 id="before">Before you start</h2>
+<ul>
+  <li>The Mac and the TV need to be on the same private home network. Either one can use Wi-Fi or Ethernet.</li>
+  <li>The TV must let you enter its network settings by hand. Apple TV, Google TV, Samsung and LG models usually do. <strong>Roku devices don’t</strong>, so these steps won’t work on them.</li>
+  <li>The Mac has to stay on with its lid open. While the TV is set up this way, <strong>it has no internet when the Mac is off or Span isn’t sharing</strong>.</li>
+</ul>
+<h2 id="mac">On your Mac</h2>
+<ol>
+  <li>On your router, reserve the current IPv4 addresses of the Mac and the TV so they don’t change. The TV shows its address in its network settings.</li>
+  <li>In Span, choose a location and open <strong>Share</strong>.</li>
+  <li>Choose <strong>Selected devices</strong>, then <strong>Choose → Add Device</strong>, and enter the TV’s address.</li>
+  <li>Choose <strong>Review Access</strong>, then <strong>Start Sharing</strong>. Span shows the address to use for <strong>Router</strong> and <strong>DNS</strong>. Keep it on screen.</li>
+</ol>
+<h2 id="tv">On your TV</h2>
+<p>Open the TV’s network settings and take a photo of them, so you can put them back later. Then switch from automatic to manual and enter these values.</p>
+<ul>
+  <li><strong>IP address:</strong> the TV’s own address, the one you reserved.</li>
+  <li><strong>Subnet mask:</strong> leave it as it was, often 255.255.255.0. If the TV asks for a prefix length instead, that’s 24.</li>
+  <li><strong>Router or gateway:</strong> the address Span shows.</li>
+  <li><strong>DNS:</strong> the same address Span shows. Leave a second DNS server empty if you can, or enter the same address again.</li>
+</ul>
+<h2 id="menus">Where to find the settings</h2>
+<p>Names vary by model and software version.</p>
+<ul>
+  <li><strong>Apple TV:</strong> Settings → Network, select your network, then Configure IP → Manual.</li>
+  <li><strong>Google TV and Android TV:</strong> Settings → Network &amp; Internet, select your network, then IP settings → Static.</li>
+  <li><strong>Samsung:</strong> Settings → Network → Network Status → IP Settings. Set both IP and DNS to Enter manually.</li>
+  <li><strong>LG:</strong> Settings → Network, open the advanced settings for your connection, choose Edit, and turn off automatic setup.</li>
+</ul>
+<h2 id="check">Check that it works</h2>
+<p>Play something on the TV, then click Span in the menu bar. The speeds should rise while the TV loads. If the TV has a web browser, you can also open a site that shows your location.</p>
+<p>If the TV is online but isn’t using Span, <a href="/support/ipv6/">check for IPv6</a>. If it has no internet at all, check that Span is still sharing, and that the TV’s address matches the one you added.</p>
+<p>Span changes the route your TV’s traffic takes. It can’t promise that a streaming service will work in a location or allow a proxy.</p>
+<h2 id="undo">Put the TV back</h2>
+<p><strong>Do this before you stop sharing or take the Mac away.</strong> Set the TV’s IP and DNS settings back to automatic, or to the values in your photo. Then choose <strong>Stop Sharing</strong> in Span.</p>
+<p>The <a href="/support/#gateway">sharing steps</a> cover phones, tablets and sharing with everyone on your network.</p>
