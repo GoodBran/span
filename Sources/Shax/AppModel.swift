@@ -47,6 +47,14 @@ final class AppModel {
     }
 
     let menuOptions = MenuBarOptions()
+    @ObservationIgnored private(set) var updates = Updater()
+    /// Nothing may hold Span open while it's being replaced, and a first connection should get to finish.
+    var canUpdate: Bool { panel == nil && !connecting }
+    func installUpdate() {
+        guard canUpdate else { return }
+        problem = nil
+        updates.install()
+    }
     var browsingCode: String?
     /// The subscription whose servers are on screen.
     var openFeed: UUID?
@@ -279,10 +287,15 @@ final class AppModel {
         model.notifyLoss = LossNotice.post
         model.system.patience = .seconds(30)
         model.watchSleep()
+        model.updates = .live()
+        model.updates.port = { [weak model] in model?.listPort }
+        model.updates.start()
+        if model.updates.finished != nil, model.helperEnabled { model.greetHelper() }
         model.resume()
         model.maintenance = Task { [weak model] in
             while !Task.isCancelled, let model {
                 model.checkRefresh()
+                model.updates.checkIfDue()
                 try? await Task.sleep(for: .seconds(60))
             }
         }
@@ -301,6 +314,7 @@ final class AppModel {
             model.isDemo = true
             model.demoDelay = delay
             model.link = IllustrationExport.exampleNetwork
+            model.updates.show(.idle, checked: .now)
             model.startDemo(sharing: false, initial: true)
             return model
         }
@@ -1017,6 +1031,15 @@ final class AppModel {
         // On another network this Mac connects by itself, and sharing waits for the network it belongs to.
         if !plan.sharing, prefs.resume?.access ?? .off != .off { return }
         prefs.resume = Resume(access: plan.access, link: shared, signature: shared.flatMap(system.signature))
+    }
+
+    /// The earlier version's helper steps aside when it's called, so do that before it's needed.
+    private func greetHelper() {
+        Task {
+            guard let session = try? system.session() else { return }
+            try? await session.check()
+            session.release()
+        }
     }
 
     private func watchSleep() {

@@ -120,6 +120,26 @@
             try await panel(model, "PanelLost" + suffix, scheme)
             model.showExampleLoss(nil)
             model.showExampleSession(exampleTraffic)
+            if !forWebsite {
+                let updates = model.updates
+                updates.show(.ready("0.8.0"))
+                try await capture(window, as: "Update" + suffix)
+                try await panel(model, "PanelUpdate" + suffix, scheme)
+                updates.show(.ready("0.8.0"), trouble: "The update didn’t finish. You still have 0.7.1.")
+                try await panel(model, "PanelUpdateFailed" + suffix, scheme)
+                try await capture(window, as: "UpdateFailed" + suffix)
+                model.page = .settings
+                try await capture(window, as: "SettingsFailed" + suffix)
+                updates.show(.ready("0.8.0"))
+                try await capture(window, as: "SettingsUpdate" + suffix)
+                updates.show(.installing("0.8.0"))
+                try await capture(window, as: "SettingsUpdating" + suffix)
+                model.page = .connection
+                try await capture(window, as: "Updating" + suffix)
+                updates.show(.idle, finished: "0.8.0", checked: .now)
+                try await capture(window, as: "Updated" + suffix)
+                updates.show(.idle, checked: .now)
+            }
             try await capture(window, as: "Connection" + suffix)
             try await panel(model, "Panel" + suffix, scheme)
             model.page = .servers

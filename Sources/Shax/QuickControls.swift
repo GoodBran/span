@@ -49,7 +49,7 @@ struct QuickControls: View {
             }
         }.frame(width: QuickCard.width).fixedSize(horizontal: false, vertical: true)
             .smoothly(Motion.settle, model.linkState).smoothly(Motion.settle, model.problem)
-            .smoothly(Motion.settle, model.otherServers.map(\.id))
+            .smoothly(Motion.settle, model.otherServers.map(\.id)).smoothly(Motion.settle, model.updates.step)
     }
 
     private var overview: some View {
@@ -70,6 +70,7 @@ struct QuickControls: View {
                 locations
                 Line()
             }
+            UpdateBar(model: model)
             HStack {
                 link(model.sharing ? "Gateway" : "Share") { open(.gateway) }
                 Spacer()

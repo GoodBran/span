@@ -18,8 +18,10 @@ final class ShaxDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCen
     func applicationDidFinishLaunching(_ notification: Notification) {
         launched = true
         install?()
-        if LoginItem.opened {
-            // Back in the menu bar after a restart, without a window in the way.
+        // Ask both, since the second one answers only once.
+        let updated = Updater.reopenedHidden()
+        if LoginItem.opened || updated {
+            // Back in the menu bar after a restart or an update, without a window in the way.
             DispatchQueue.main.async { NSApp.windows.filter(\.canBecomeMain).forEach { $0.close() } }
         }
     }
@@ -43,7 +45,9 @@ final class ShaxDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCen
     func toggleConnection() { menuBar?.toggle() }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        menuBar?.confirmStopIfSharing(quitting: true) == false ? .terminateCancel : .terminateNow
+        // Sharing comes back by itself after an update.
+        if menuBar?.model.updates.installing == true { return .terminateNow }
+        return menuBar?.confirmStopIfSharing(quitting: true) == false ? .terminateCancel : .terminateNow
     }
 
     func applicationWillTerminate(_ notification: Notification) {

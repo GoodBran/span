@@ -93,6 +93,7 @@ struct PreferencesView: View {
                 }.toggleStyle(.switch).frame(height: 68).disabled(!LoginItem.available)
             }
             .onAppear { restores = LoginItem.enabled }
+            UpdateSettings(model: model)
             if !model.hasEngine { EngineNotice() }
         }
     }

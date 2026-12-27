@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import MachO
 import ShaxKit
 import SystemConfiguration
 
@@ -53,6 +54,8 @@ final class SessionOwner: NSObject, HelperProtocol, @unchecked Sendable {
                 catch { failure = (error as? Problem)?.message ?? "The network helper couldn’t start." }
                 service.finished()
                 reply(failure)
+                // Leave time for the answer to arrive.
+                DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) { [service] in service.retireIfReplaced() }
             }
         } catch {
             reply((error as? Problem)?.message ?? "Invalid Span network request.")
@@ -72,15 +75,39 @@ final class Service: NSObject, NSXPCListenerDelegate, @unchecked Sendable {
     private let lock = NSLock()
     private var owner: SessionOwner?
     private var terminating = false
+    /// Which file this process was started from. An update puts another one in its place.
+    private let original = Service.file()
+
+    private static func file() -> ino_t? {
+        var length = UInt32(MAXPATHLEN)
+        var path = [CChar](repeating: 0, count: Int(length))
+        var info = stat()
+        guard _NSGetExecutablePath(&path, &length) == 0, stat(path, &info) == 0 else { return nil }
+        return info.st_ino
+    }
+
+    /// Between sessions, make way for the helper of the version that replaced this one. macOS starts it on demand.
+    func retireIfReplaced() {
+        guard Self.file() != original else { return }
+        let idle = lock.withLock {
+            if owner == nil { terminating = true }
+            return owner == nil
+        }
+        if idle { exit(EXIT_SUCCESS) }
+    }
 
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
         let user = connection.effectiveUserIdentifier
         guard user != 0, user != uid_t.max, user == consoleUID() else { return false }
+        retireIfReplaced()
         let peer = SessionOwner(connection, service: self)
         connection.exportedInterface = NSXPCInterface(with: HelperProtocol.self)
         connection.remoteObjectInterface = NSXPCInterface(with: HelperClient.self)
         connection.exportedObject = peer
-        connection.invalidationHandler = { peer.end() }
+        connection.invalidationHandler = { [weak self] in
+            peer.end()
+            self?.retireIfReplaced()
+        }
         connection.interruptionHandler = { peer.end() }
         connection.resume()
         return true

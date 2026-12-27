@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url'
 process.chdir(fileURLToPath(new URL('.', import.meta.url)))
 const site = 'https://span.goodbran.com'
 const repo = 'https://github.com/GoodBran/span'
-const { version, sha256 } = JSON.parse(readFileSync('release.json', 'utf8'))
-if (!/^\d+\.\d+\.\d+$/.test(version) || !/^[0-9a-f]{64}$/.test(sha256)) {
+const { version, sha256, system } = JSON.parse(readFileSync('release.json', 'utf8'))
+if (!/^\d+\.\d+\.\d+$/.test(version) || !/^[0-9a-f]{64}$/.test(sha256) || !/^\d+\.\d+$/.test(system)) {
   throw new Error('Invalid release metadata')
 }
 const zip = 'Span-' + version + '-macOS-universal.zip'
@@ -32,6 +32,8 @@ const places = ['jp', 'sg', 'hk', 'us', 'gb', 'de']
 const files = ['_headers', 'style.css', 'site.js', 'fonts/figtree.woff2', 'fonts/OFL.txt', 'film/span.mp4', 'film/poster.webp',
   ...['icon.png', 'share.png', 'feedtv.svg', 'feedtv-dark.svg', ...['connection', 'rules', 'panel', 'panel-off', 'panel-lost', ...places.map(p => 'map-' + p)].flatMap(both)].map(image => 'images/' + image)]
 for (const path of files) cpSync('public/' + path, 'dist/' + path)
+// Span reads this to find new versions. Publish the GitHub release before the site.
+writeFileSync('dist/release.json', JSON.stringify({ version, sha256, system }) + '\n')
 // The flags come straight from the app.
 for (const place of places) cpSync(`../Sources/Shax/Artwork/Flags/${place.toUpperCase()}.svg`, `dist/images/flags/${place.toUpperCase()}.svg`)
 cpSync('../Sources/Shax/Artwork/Flags/LICENSE.txt', 'dist/images/flags/LICENSE.txt')

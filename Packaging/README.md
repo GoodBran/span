@@ -37,7 +37,7 @@ For a new helper build, test fresh approval, two connections, and removal on an 
 
 ## Website
 
-Update the README download link and `site/release.json` with the release version and ZIP SHA-256. Run `node site/build.mjs`. From `site/`, use `cf deploy dist --dry-run` and then `cf deploy dist`. The static site at [span.goodbran.com](https://span.goodbran.com/) links directly to GitHub Releases.
+Update the README download link and `site/release.json` with the release version and ZIP SHA-256. Run `node site/build.mjs`. From `site/`, use `cf deploy dist --dry-run` and then `cf deploy dist`. Deploy the site only after the GitHub release is public. Every open copy of Span reads `release.json` from it, and offers that version as an update. The static site at [span.goodbran.com](https://span.goodbran.com/) links directly to GitHub Releases.
 
 Only `span-site` needs deployment. Cloudflare handles `shax.goodbran.com` with a proxied DNS record and a Single Redirect that preserves paths and query strings.
 

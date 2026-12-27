@@ -1,13 +1,16 @@
 <h1>Set up Span</h1>
 <p class="lead">You’ll need a Mac running macOS 15 or later and a subscription or server of your own.</p>
-<h2 id="install">Install or update</h2>
+<h2 id="install">Install</h2>
 <p><a href="{{download}}">Download Span {{version}}</a>, unzip it, and drag Span to Applications. Open it from there. The Universal app includes Mihomo and runs on Apple silicon and Intel. It’s signed with Developer ID and notarized by Apple.</p>
-<p><strong>Updating Span?</strong> Disconnect and quit it from the menu bar first, then replace the app in Applications. Restart your Mac once so the new Network Helper takes over. Your profiles and settings stay.</p>
 <details>
   <summary>Verify your download</summary>
   <p>In Terminal, run <code>shasum -a 256 ~/Downloads/{{zip}}</code> and compare the result with this SHA-256 digest.</p>
   <p><code>{{sha256}}</code></p>
 </details>
+<h2 id="update">Update</h2>
+<p>When a new version is ready, <strong>Update</strong> appears in the main window, the menu bar and <strong>Settings → Connection</strong>. Click it once. Span replaces itself, reopens, and brings back your connection and sharing. For those few seconds, your traffic doesn’t use the proxy and shared devices are offline.</p>
+<p>To look for a new version yourself, choose <strong>Span → Check for Updates…</strong>. Span installs an update only if it comes from the same developer and Apple has notarized it.</p>
+<p><strong>Coming from 0.7.1 or earlier?</strong> Those versions can’t update themselves. Disconnect and quit Span from the menu bar, then replace the app in Applications. Restart your Mac once so the new Network Helper takes over. Your profiles and settings stay.</p>
 <h2 id="connect">Your first connection</h2>
 <ol>
   <li>Choose <strong>Add Link</strong> for an HTTPS subscription or a server link. <strong>Import File</strong> accepts a Clash YAML profile, Base64 subscription, or text list of links up to 8 MB.</li>

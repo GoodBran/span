@@ -33,6 +33,12 @@ struct SpanApp: App {
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") { navigate(.settings) }.keyboardShortcut(",").disabled(model.panel != nil)
             }
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") {
+                    navigate(.settings)
+                    Task { await model.updates.check() }
+                }.disabled(model.panel != nil || model.updates.obstacle != nil || model.updates.working)
+            }
             CommandGroup(after: .textEditing) {
                 Button("Search Locations") {
                     navigate(.servers)

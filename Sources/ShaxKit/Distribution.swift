@@ -38,12 +38,24 @@ public enum Distribution {
             + " and !(entitlement[\"com.apple.security.get-task-allow\"] exists)"
     }
 
-    public static func verify(_ file: URL, against rule: String) throws {
+    /// A whole copy of Span from the same developer as this one, and in public releases also checked by Apple.
+    public static func verifyUpdate(_ app: URL) throws {
+        var rule = try requirement(for: .app)
+        #if SHAX_DISTRIBUTION
+        rule += " and notarized"
+        #endif
+        try verify(
+            app, against: rule,
+            flags: kSecCSStrictValidate | kSecCSCheckAllArchitectures | kSecCSCheckNestedCode
+                | kSecCSRestrictSymlinks)
+    }
+
+    public static func verify(_ file: URL, against rule: String, flags: UInt32 = kSecCSStrictValidate) throws {
         var requirement: SecRequirement?
         var executable: SecStaticCode?
         guard SecRequirementCreateWithString(rule as CFString, [], &requirement) == errSecSuccess, let requirement,
               SecStaticCodeCreateWithPath(file as CFURL, [], &executable) == errSecSuccess, let executable,
-              SecStaticCodeCheckValidity(executable, SecCSFlags(rawValue: kSecCSStrictValidate), requirement)
+              SecStaticCodeCheckValidity(executable, SecCSFlags(rawValue: flags), requirement)
                 == errSecSuccess else {
             throw Problem("Span couldn’t verify a network component. Reinstall the signed app.")
         }

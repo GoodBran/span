@@ -55,8 +55,11 @@ struct ConnectionView: View {
         // The map is a button, so the part under the title bar needs a handle of its own.
         .overlay(alignment: .top) { TitleStrip() }
         .overlay(alignment: .topTrailing) {
-            SymbolButton(symbol: "gearshape", label: "Settings", background: p.glass) {
-                model.page = .settings
+            HStack(spacing: 10) {
+                UpdatePill(model: model)
+                SymbolButton(symbol: "gearshape", label: "Settings", background: p.glass) {
+                    model.page = .settings
+                }
             }.padding(.trailing, 19).padding(.top, 12)
         }
         .confirmStopSharing(model, disconnecting: true, when: $confirmDisconnect)
