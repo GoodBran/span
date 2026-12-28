@@ -71,7 +71,7 @@ final class NetworkSession: @unchecked Sendable {
             try Task.checkCancellation()
             if state.done { throw failure() }
             if let version = state.checkedVersion {
-                guard version == HelperService.version else {
+                guard (HelperService.oldestVersion...HelperService.version).contains(version) else {
                     throw Problem("Update the network helper from Connection → Network Helper.")
                 }
                 return
@@ -99,10 +99,13 @@ final class NetworkSession: @unchecked Sendable {
         throw Problem("The network service didn’t start in time.")
     }
 
+    /// An earlier helper doesn't know this call, and asking would end the session.
+    var countsDevices: Bool { (state.checkedVersion ?? 0) >= HelperService.countingVersion }
+
     /// What each device has used so far. Nil when the helper has nothing to say in time.
     func traffic() async -> SharedTraffic? {
         let answer = Answer()
-        guard ready, let helper = try? remote() else { return nil }
+        guard ready, countsDevices, let helper = try? remote() else { return nil }
         helper.traffic { answer.set($0) }
         for _ in 0..<120 {
             if let data = answer.value { return data.flatMap { try? JSONDecoder().decode(SharedTraffic.self, from: $0) } }
@@ -116,7 +119,7 @@ final class NetworkSession: @unchecked Sendable {
 
     func stop() async throws {
         defer { release() }
-        guard !state.done, state.checkedVersion == HelperService.version else { return }
+        guard !state.done, state.checkedVersion.map({ $0 >= HelperService.oldestVersion && $0 <= HelperService.version }) == true else { return }
         try remote().end()
         for _ in 0..<240 {
             if state.done {

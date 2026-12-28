@@ -102,6 +102,9 @@ struct TrafficLedger {
     private var balance = Amount.zero
     private var seen = SharedTraffic()
 
+    /// Everything so far, with nobody to credit it to.
+    var unknown: SharedTraffic { SharedTraffic(devices: seen.devices, unmatched: seen.unmatched + balance.positive) }
+
     /// A new helper session counts from zero.
     mutating func restart() { seen = SharedTraffic() }
     mutating func add(_ amount: Amount) { balance += amount.positive }

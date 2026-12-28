@@ -336,6 +336,34 @@ struct LiveChangeTests {
         #expect(!engine.lifetime.process.isRunning && service.stops == service.sessions.count)
     }
 
+    /// Span was replaced, and the helper from before is still the one running.
+    @Test @MainActor func sharingWorksThroughAnEarlierHelper() async throws {
+        let service = TestService(version: 2)
+        let listener = NSXPCListener.anonymous()
+        listener.delegate = service
+        listener.resume()
+        defer { listener.invalidate() }
+        let server = try EndlessServer()
+        defer { server.stop() }
+        let model = try await connected([("One", server.port)], whole: true)
+        defer { model.shutdown() }
+        model.system = .init(
+            link: { homeLAN }, helper: { true },
+            session: { NetworkSession(connection: NSXPCConnection(listenerEndpoint: listener.endpoint)) })
+        model.readNetwork()
+        model.prefs.deviceNetwork = homeLAN
+        model.prefs.devices = [Device(name: "iPhone", id: "192.168.2.31")]
+        model.share()
+        try await settle(model)
+        try #require(model.sharing, "\(model.problem ?? "no status")")
+        #expect(model.needsRestart && model.problem == nil)
+        try await Task.sleep(for: .seconds(2.5))
+        #expect(model.sharing && model.linkState == .connected && model.usage.devices.isEmpty)
+        model.stopSharing()
+        try await settle(model)
+        #expect(model.connected && !model.needsRestart)
+    }
+
     @Test @MainActor func connectionAndSharingComeBackByThemselves() async throws {
         let service = TestService()
         let listener = NSXPCListener.anonymous()

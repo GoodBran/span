@@ -34,7 +34,7 @@ struct ActivityView: View {
 
     private func note(_ key: String, _ live: Rates?) -> String {
         if key == Usage.mac { return model.address }
-        if key == Usage.other { return "Too brief to match to a device" }
+        if key == Usage.other { return model.needsRestart ? "Restart this Mac to see each device" : "Too brief to match to a device" }
         guard let seen = model.usage.devices[key] else { return "" }
         guard isNow, live == nil, Date.now.timeIntervalSince(seen.last) >= 60 else { return seen.address }
         return "Last active \(seen.last.formatted(.relative(presentation: .numeric)))"
@@ -117,7 +117,9 @@ struct ActivityView: View {
             if !rows.contains(where: { $0.id != Usage.mac && $0.id != Usage.other }) {
                 Line()
                 Text(
-                    model.sharing
+                    model.needsRestart
+                        ? "Restart this Mac once to see each device. The earlier Network Helper is still running."
+                        : model.sharing
                         ? "Other devices appear here once they use this connection."
                         : "Share this connection to see other devices here."
                 ).font(.system(size: 13)).foregroundStyle(p.muted).frame(height: 44)

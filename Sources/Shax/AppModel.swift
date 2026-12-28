@@ -1318,10 +1318,16 @@ final class AppModel {
 
     // MARK: Activity
 
+    /// Sharing through an earlier version's helper, which can't tell devices apart.
+    var needsRestart: Bool { sharing && !reconnecting && network?.countsDevices == false }
+
     /// Credit the traffic since last time to this Mac and the devices it shares with.
     private func countTraffic() async {
         var shared: SharedTraffic?
-        if sharing, !reconnecting {
+        if sharing, !reconnecting, let session = network, !session.countsDevices {
+            // The total is still right. Until the new helper runs, nobody can say whose it was.
+            shared = ledger.unknown
+        } else if sharing, !reconnecting {
             // Without the helper's part there is no telling whose it was, so it waits.
             guard let session = network, let answer = await session.traffic(), session === network else {
                 if Date.now.timeIntervalSince(settled) > 5 { liveRates = [:] }

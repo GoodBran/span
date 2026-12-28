@@ -64,7 +64,13 @@ final class TestService: NSObject, NSXPCListenerDelegate, HelperProtocol, @unche
     private var shared: SharedTraffic?
     /// What the devices have used, or nil to give no answer.
     func report(_ traffic: SharedTraffic?) { lock.withLock { shared = traffic } }
+    /// An earlier helper drops the connection when it's asked something it doesn't know.
     func traffic(reply: @escaping @Sendable (Data?) -> Void) {
+        if version < 3 {
+            end()
+            NSXPCConnection.current()?.invalidate()
+            return
+        }
         reply(lock.withLock { shared }.flatMap { try? JSONEncoder().encode($0) })
     }
     /// Requests that were let through, in order.
@@ -165,4 +171,31 @@ final class TestService: NSObject, NSXPCListenerDelegate, HelperProtocol, @unche
     last.release()
     for _ in 0..<100 where service.stops < 3 { try await Task.sleep(for: .milliseconds(10)) }
     #expect(service.stops == 3)
+}
+
+/// Raising the version once kept everyone from connecting whose Mac hadn't restarted since an earlier Span.
+@Test func helpersFromEarlierVersionsStillConnect() async throws {
+    #expect(HelperService.oldestVersion == 2 && HelperService.version >= HelperService.countingVersion)
+    for version in [1, 2, HelperService.version] {
+        let service = TestService(version: version)
+        service.report(SharedTraffic(devices: ["192.168.2.31": .init(amount: Amount(down: 5))]))
+        let listener = NSXPCListener.anonymous()
+        listener.delegate = service
+        listener.resume()
+        defer { listener.invalidate() }
+        let channel = NetworkSession(connection: NSXPCConnection(listenerEndpoint: listener.endpoint))
+        defer { channel.release() }
+        guard version >= 2 else {
+            await #expect(throws: Problem.self) { try await channel.start(exampleRequest(), on: homeLAN) }
+            continue
+        }
+        try await channel.start(exampleRequest(), on: homeLAN)
+        #expect(channel.ready && channel.countsDevices == (version > 2))
+        #expect((await channel.traffic() != nil) == (version > 2))
+        // Asking changed nothing: the session is still there, and ends the usual way.
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(channel.ready)
+        try await channel.stop()
+        #expect(service.stops == 1)
+    }
 }

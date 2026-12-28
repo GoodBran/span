@@ -262,9 +262,11 @@ struct GatewayView: View {
             HStack(spacing: 12) {
                 Badge(symbol: "waveform.path.ecg", size: 36)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(count == 0 ? "No active devices" : count == 1 ? "1 active device" : "\(count) active devices")
+                    Text(model.needsRestart ? "Restart to see each device" : count == 0 ? "No active devices" : count == 1 ? "1 active device" : "\(count) active devices")
                     Text(
-                        count == 0
+                        model.needsRestart
+                            ? "Sharing works. The earlier Network Helper is still running."
+                            : count == 0
                             ? "They appear once they use this connection."
                             : "↓ \(Rates.speed(rates.down))   ↑ \(Rates.speed(rates.up))"
                     ).font(.system(size: 12.5)).monospacedDigit().foregroundStyle(p.muted)

@@ -18,6 +18,11 @@ public protocol HelperClient {
 
 public enum HelperService {
     public static let version = 3
+    /// Earlier helpers keep running until the Mac restarts, so connecting has to work with them.
+    /// Raise this only when a session itself changes, never for something extra.
+    public static let oldestVersion = 2
+    /// The first one that counts traffic by device.
+    public static let countingVersion = 3
     public static let name = Distribution.Component.guardTool.rawValue
     public static let plist = name + ".plist"
 
