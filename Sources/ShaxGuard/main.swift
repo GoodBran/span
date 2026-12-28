@@ -19,6 +19,7 @@ final class SessionOwner: NSObject, HelperProtocol, @unchecked Sendable {
     private let lock = NSLock()
     private var started = false
     private var cancelled = false
+    private var counter: TrafficCounter?
     private let service: Service
 
     init(_ connection: NSXPCConnection, service: Service) {
@@ -66,6 +67,12 @@ final class SessionOwner: NSObject, HelperProtocol, @unchecked Sendable {
         guard let client = connection?.remoteObjectProxyWithErrorHandler({ [weak self] _ in self?.end() })
             as? HelperClient else { end(); return }
         client.networkReady()
+    }
+
+    func count(with counter: TrafficCounter?) { lock.withLock { self.counter = counter } }
+
+    func traffic(reply: @escaping @Sendable (Data?) -> Void) {
+        reply(lock.withLock { cancelled ? nil : counter }.flatMap { try? JSONEncoder().encode($0.read()) })
     }
 
     func end() { lock.withLock { cancelled = true } }

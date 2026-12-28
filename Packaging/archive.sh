@@ -21,15 +21,19 @@ for arch in arm64 x86_64; do
         -Xswiftc -DSHAX_DISTRIBUTION -Xswiftc -file-prefix-map -Xswiftc "$PWD=." \
         -Xswiftc -gnone -Xlinker -dead_strip
 done
+# Where the products go depends on the version of the Swift tools.
+products() { swift build --configuration release --arch "$1" --scratch-path "$build-$1" --show-bin-path; }
+arm=$(products arm64) intel=$(products x86_64)
 for binary in MacOS/Span Helpers/ShaxGuard; do
-    lipo -create "$build-arm64/release/${binary##*/}" "$build-x86_64/release/${binary##*/}" -output "$contents/$binary"
+    lipo -create "$arm/${binary##*/}" "$intel/${binary##*/}" -output "$contents/$binary"
 done
 cp -R Sources/Shax/Artwork/{Span.icns,Assets.car,World.geojson,Coasts.geojson,Flags} Packaging/THIRD-PARTY.txt "$base/vendor/Mihomo-LICENSE.txt" "$contents/Resources/"
 cp Packaging/Info.plist "$contents/"
 cp "$base/vendor/mihomo" "$contents/Helpers/"
 strip -S -x "$contents/MacOS/Span" "$contents/Helpers/ShaxGuard"
 for binary in "$contents/MacOS/Span" "$contents/Helpers/"*; do
-    lipo "$binary" -verify_arch arm64 x86_64
+    lipo "$binary" -verify_arch arm64
+    lipo "$binary" -verify_arch x86_64
     if LC_ALL=C grep -aqF "$HOME/" "$binary"; then
         echo "Found a local home path in $(basename "$binary")." >&2
         exit 1

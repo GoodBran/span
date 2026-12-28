@@ -120,6 +120,7 @@ struct MainView: View {
             case .connection: arriving(ConnectionView(model: model))
             case .servers: arriving(ServersView(model: model, searchRequest: searchRequest))
             case .gateway: arriving(GatewayView(model: model))
+            case .activity: arriving(ActivityView(model: model))
             case .subscriptions, .rules, .settings: arriving(PreferencesView(model: model))
             }
         }

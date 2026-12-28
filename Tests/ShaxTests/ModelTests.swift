@@ -215,7 +215,9 @@ func samplePrefs() -> Preferences {
     #expect(throws: Problem.self) { try req.filter(tunnel: "utun2\npass") }
     #expect(try req.filter(tunnel: "utun2").contains("192.168.2.31"))
     let config = try #require(JSONSerialization.jsonObject(with: req.bridgeConfiguration()) as? [String: Any])
-    #expect(config["external-controller"] == nil && config["external-controller-unix"] == nil)
+    // Never on the network. While sharing there is a socket, in a folder only root can open.
+    #expect(config["external-controller"] == nil && config["external-controller-tls"] == nil && config["external-ui"] == nil)
+    #expect(config["external-controller-unix"] as? String == NetworkRequest.controlSocket && !NetworkRequest.controlSocket.contains("/"))
     #expect(config["proxy-providers"] == nil)
     #expect(config["allow-lan"] as? Bool == false)
     #expect((config["dns"] as? [String: Any])?["listen"] as? String == "192.168.2.25:53")

@@ -2,8 +2,12 @@ import AppKit
 
 extension Rates {
     /// Bound the label width when a connection jumps between orders of magnitude.
-    static func speed(_ value: Double) -> String {
-        guard value.isFinite, value >= 1 else { return "0 B/s" }
+    static func speed(_ value: Double) -> String { measure(value, precise: 0) + "/s" }
+    /// Totals keep a decimal from gigabytes up, where it still means something.
+    static func size(_ bytes: Int64) -> String { measure(Double(bytes), precise: 3) }
+
+    private static func measure(_ value: Double, precise: Int) -> String {
+        guard value.isFinite, value >= 1 else { return "0 B" }
         var rate = value
         let units = ["B", "KB", "MB", "GB", "TB"]
         var index = 0
@@ -11,8 +15,8 @@ extension Rates {
             index += 1
             rate /= 1000
         }
-        let number = String(format: rate < 9.95 && index > 0 ? "%.1f" : "%.0f", min(rate, 999))
-        return "\(number) \(units[index])/s"
+        let decimal = index > 0 && (rate < 9.95 || (precise > 0 && index >= precise))
+        return "\(String(format: decimal ? "%.1f" : "%.0f", min(rate, 999))) \(units[index])"
     }
 }
 

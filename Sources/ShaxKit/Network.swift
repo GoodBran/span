@@ -135,6 +135,7 @@ public struct NetworkRequest: Codable, Sendable {
         self.gateway = gateway
     }
     public var root: URL { URL(filePath: "/private/var/run/shax-\(id.uuidString)") }
+    public static let controlSocket = "api.sock"
     public var sharing: Bool { gateway != .off }
     public var dnsAddress: String { sharing ? link.address : "127.0.0.1" }
 
@@ -147,7 +148,8 @@ public struct NetworkRequest: Codable, Sendable {
         if sharing { _ = try gatewaySources() }
     }
 
-    // The elevated instance only bridges the TUN to a loopback SOCKS server. It has no API.
+    // The elevated instance only bridges the TUN to a loopback SOCKS server. While sharing, the helper reads
+    // each device's traffic from a socket in its own private folder. Nothing else can reach it.
     public func bridgeConfiguration() throws -> Data {
         let dns: [String: Any] = [
             "enable": true, "listen": "\(dnsAddress):53", "ipv6": false,
@@ -162,10 +164,11 @@ public struct NetworkRequest: Codable, Sendable {
         let bridge: [String: Any] = [
             "name": "Shax", "type": "socks5", "server": "127.0.0.1", "port": port, "udp": true,
         ]
-        let config: [String: Any] = [
+        var config: [String: Any] = [
             "mode": "rule", "log-level": "error", "allow-lan": false, "ipv6": true,
             "tun": tun, "dns": dns, "proxies": [bridge], "rules": ["MATCH,Shax"],
         ]
+        if sharing { config["external-controller-unix"] = Self.controlSocket }
         return try JSONSerialization.data(withJSONObject: config, options: [.sortedKeys, .withoutEscapingSlashes])
     }
 }

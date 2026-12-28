@@ -60,6 +60,9 @@ final class AppModel {
     var openFeed: UUID?
     enum GatewayStep { case access, devices, review }
     var gatewayStep: GatewayStep = .access
+    var period = Usage.Period.now
+    /// The device whose name is being edited in Activity.
+    var namingDevice: String?
     var trafficExpanded = true {
         didSet { layout?.set(!trafficExpanded, forKey: "hideTrafficGraph") }
     }
@@ -135,6 +138,14 @@ final class AppModel {
     var sharing: Bool { running?.sharing == true }
     private(set) var link: Link?
     private(set) var rates = [Rates]()
+    /// The same second, split by device. Keys are those of `usage`.
+    private(set) var liveRates = [String: Rates]()
+    private(set) var usage = Usage()
+    private(set) var historyUnsaved = false
+    private var ledger = TrafficLedger()
+    private var settled = Date.now
+    /// When the oldest traffic that isn't on disk yet was counted.
+    private var unsavedSince: Date?
     private(set) var activeServerID: String?
     /// What the running engine was told, to notice edits.
     private var applied: Needs?
@@ -261,6 +272,7 @@ final class AppModel {
             problem =
                 "Couldn’t open saved profiles. Unlock your login keychain and reopen Span. The saved file will not be overwritten."
         }
+        if !storageReadFailed { usage = (try? vault?.readUsage()) ?? Usage() }
         link = Link.current()
     }
 
@@ -326,6 +338,7 @@ final class AppModel {
             prefs.rememberServer(server.id)
             let samples = IllustrationExport.exampleTraffic
             rates = initial ? samples : []
+            if usage.isEmpty { usage = IllustrationExport.exampleUsage() }
             monitor = Task { [weak self] in
                 var index = 0
                 while !Task.isCancelled {
@@ -333,6 +346,9 @@ final class AppModel {
                     guard let self, !Task.isCancelled else { return }
                     self.rates.append(samples[index])
                     if self.rates.count > 60 { self.rates.removeFirst() }
+                    let parts = IllustrationExport.split(samples[index], shared: self.sharing)
+                    self.liveRates = parts.mapValues { Rates(down: Double($0.down), up: Double($0.up)) }
+                    self.usage.add(parts, addresses: IllustrationExport.exampleAddresses)
                     index = (index + 1) % samples.count
                 }
             }
@@ -365,6 +381,9 @@ final class AppModel {
             guard IllustrationExport.isRunning else { return }
             started = samples.isEmpty ? nil : .now.addingTimeInterval(-5022)
             rates = samples
+            usage = samples.isEmpty ? Usage() : IllustrationExport.exampleUsage()
+            liveRates = (samples.last.map { IllustrationExport.split($0, shared: true) } ?? [:])
+                .mapValues { Rates(down: Double($0.down), up: Double($0.up)) }
         }
 
         /// A sharing session that only lets these addresses in.
@@ -390,8 +409,11 @@ final class AppModel {
             case .connection:
                 [
                     "Whole Mac", "Local Proxy", "TUN", "SOCKS5", "Port", "Mode", "Routing", "Network", "Latency", "Traffic",
-                    "Activity", "Protocol", "VPN", "Network Helper",
+                    "Protocol", "VPN", "Network Helper",
                 ]
+            case .activity:
+                ["Traffic", "Usage", "Data", "Download", "Upload", "History", "Devices", "Name"]
+                    + (prefs.deviceNames ?? [:]).values
             case .settings: ["Settings", "Speeds"]
             case .servers: ["Servers", "Test Latency"] + servers.flatMap { [$0.city, $0.transport] }
             case .subscriptions: ["Refresh", "Link", "Import", "Rename"] + prefs.feeds.flatMap { [$0.name, $0.host] }
@@ -1045,7 +1067,10 @@ final class AppModel {
     private func watchSleep() {
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.asleep = .now }
+            MainActor.assumeIsolated {
+                self?.asleep = .now
+                self?.saveUsage()
+            }
         }
         center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.wake() }
@@ -1105,6 +1130,7 @@ final class AppModel {
         applied = needs
         prefs.rememberServer(chosen.id)
         rates = []
+        (ledger, settled) = (TrafficLedger(), .now)
         operation = nil
         didConnect()
         monitor = Task { [weak self] in
@@ -1119,8 +1145,10 @@ final class AppModel {
                     try Task.checkCancellation()
                     self?.rates.append(latest.since(last))
                     if (self?.rates.count ?? 0) > 60 { self?.rates.removeFirst() }
+                    self?.ledger.add(latest.added(since: last))
                     last = latest
                     misses = 0
+                    await self?.countTraffic()
                 } catch {
                     if Task.isCancelled { return }
                     // A Mac that just woke can be slow to answer. Only a stopped engine or session is certain.
@@ -1143,6 +1171,7 @@ final class AppModel {
         let service = try system.session()
         network = service
         try await service.start(request, on: system.link())
+        ledger.restart()
         guard core === engine else {
             try? await service.stop()
             throw CancellationError()
@@ -1204,6 +1233,7 @@ final class AppModel {
         plan.wholeMac = prefs.wholeMac
         plan.access = .off
         prefs.resume?.access = .off
+        saveUsage()
         reconnect(to: plan, or: nil)
     }
 
@@ -1281,9 +1311,60 @@ final class AppModel {
         running = nil
         reconnecting = false
         rates = []
+        liveRates = [:]
         operation = nil
+        saveUsage()
     }
+
+    // MARK: Activity
+
+    /// Credit the traffic since last time to this Mac and the devices it shares with.
+    private func countTraffic() async {
+        var shared: SharedTraffic?
+        if sharing, !reconnecting {
+            // Without the helper's part there is no telling whose it was, so it waits.
+            guard let session = network, let answer = await session.traffic(), session === network else {
+                if Date.now.timeIntervalSince(settled) > 5 { liveRates = [:] }
+                return
+            }
+            shared = answer
+        }
+        guard connected, !Task.isCancelled else { return }
+        let (amounts, addresses) = ledger.settle(shared)
+        let seconds = max(0.1, Date.now.timeIntervalSince(settled))
+        settled = .now
+        liveRates = amounts.mapValues { Rates(down: Double($0.down) / seconds, up: Double($0.up) / seconds) }
+        usage.add(amounts, addresses: addresses)
+        if amounts.isEmpty { return }
+        let since = unsavedSince ?? .now
+        unsavedSince = since
+        if Date.now.timeIntervalSince(since) >= 300 { saveUsage() }
+    }
+
+    /// Every five minutes at most, and whenever Span might not get another chance.
+    func saveUsage() {
+        guard unsavedSince != nil, !storageReadFailed, let vault else { return }
+        do {
+            try vault.writeUsage(usage)
+            (unsavedSince, historyUnsaved) = (nil, false)
+        } catch {
+            // Try again in five minutes. The connection doesn't depend on it.
+            (unsavedSince, historyUnsaved) = (.now, true)
+        }
+    }
+
+    /// Names stay, since they aren't part of the history.
+    func clearHistory() {
+        do { try vault?.removeUsage() } catch {
+            problem = "Span couldn’t delete the saved history. Try again in a moment."
+            return
+        }
+        usage = Usage()
+        (unsavedSince, historyUnsaved) = (nil, false)
+    }
+
     func shutdown() {
+        saveUsage()
         maintenance?.cancel()
         attempt?.cancel()
         recovery?.cancel()

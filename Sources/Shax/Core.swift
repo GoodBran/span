@@ -4,6 +4,7 @@ import ShaxKit
 struct Totals: Sendable {
     let down, up: Int64
     let date = Date()
+    func added(since previous: Totals) -> Amount { Amount(down: down - previous.down, up: up - previous.up).positive }
     func since(_ previous: Totals) -> Rates {
         let seconds = max(0.1, date.timeIntervalSince(previous.date))
         return Rates(

@@ -57,7 +57,52 @@
             prefs.ruleLists = [list("Ads and Trackers", .block, 184_206, .domains)]
             prefs.deviceNetwork = exampleNetwork
             prefs.devices = [Device(name: "iPhone", id: "192.168.1.31"), Device(name: "iPad Air", id: "192.168.1.42")]
+            prefs.deviceNames = ["d0:03:4b:10:22:9e": "Living Room TV"]
             return prefs
+        }
+
+        static let exampleAddresses = [
+            "d0:03:4b:10:22:9e": "192.168.1.50", "a4:83:e7:51:0c:27": "192.168.1.31",
+            "3c:06:30:7a:91:b4": "192.168.1.42", "8e:21:5f:c0:3d:68": "192.168.1.73",
+        ]
+        /// How a second of traffic falls to each device. Without sharing it's all this Mac's.
+        static func split(_ rates: Rates, shared: Bool) -> [String: Amount] {
+            func part(_ down: Double, _ up: Double) -> Amount {
+                Amount(down: Int64(rates.down * down), up: Int64(rates.up * up))
+            }
+            if !shared { return [Usage.mac: part(1, 1)] }
+            return [
+                Usage.mac: part(0.34, 0.28), "d0:03:4b:10:22:9e": part(0.55, 0.08),
+                "a4:83:e7:51:0c:27": part(0.1, 0.63), "8e:21:5f:c0:3d:68": part(0.01, 0.01),
+            ]
+        }
+        /// Thirty days for a small household, the busiest hours in the evening.
+        static func exampleUsage(_ now: Date = .now) -> Usage {
+            var usage = Usage()
+            let calendar = Calendar.current, midnight = calendar.startOfDay(for: now)
+            func add(_ hour: Date, _ scale: Double, _ day: Int) {
+                func part(_ down: Double, _ up: Double) -> Amount {
+                    Amount(down: Int64(down * scale * 1e9), up: Int64(up * scale * 1e9))
+                }
+                var parts = [
+                    Usage.mac: part(3.1, 0.6), "d0:03:4b:10:22:9e": part(4.6, 0.14), "a4:83:e7:51:0c:27": part(1.1, 0.7),
+                    "3c:06:30:7a:91:b4": part(0.5, 0.07),
+                ]
+                if day < 3 { parts["8e:21:5f:c0:3d:68"] = part(0.12, 0.014) }
+                usage.add(parts, addresses: exampleAddresses, at: hour)
+            }
+            for day in (1..<Usage.kept).reversed() {
+                guard let noon = calendar.date(byAdding: .hour, value: 12 - day * 24, to: midnight) else { continue }
+                add(noon, 0.85 + 0.24 * sin(Double(day) * 1.7) + 0.1 * cos(Double(day) * 0.6), day)
+            }
+            let hours = calendar.component(.hour, from: now)
+            for hour in 0...hours {
+                let shape = hour < 7 ? 0.004 : 0.05 + 0.05 * abs(sin(Double(hour) * 0.9)) + (hour > 18 ? 0.09 : 0)
+                // The last one is a little while ago, so a device that went quiet shows it.
+                add(min(midnight.addingTimeInterval(Double(hour) * 3600 + 1800), now.addingTimeInterval(-1200)), shape, 0)
+            }
+            usage.add(split(Rates(down: 6e6, up: 1e6), shared: true), addresses: exampleAddresses, at: now)
+            return usage
         }
 
         static var exampleTraffic: [Rates] {
@@ -161,6 +206,15 @@
                 try await capture(window, as: "Sharing" + suffix)
                 model.allowAllDevices = true
                 try await capture(window, as: "SharingAll" + suffix)
+                model.page = .activity
+                for period in Usage.Period.allCases {
+                    model.period = period
+                    try await capture(window, as: "Activity \(period.rawValue)" + suffix)
+                }
+                model.period = .now
+                model.namingDevice = "8e:21:5f:c0:3d:68"
+                try await capture(window, as: "Naming" + suffix)
+                model.page = .gateway
                 model.allowAllDevices = false
                 model.showExampleSharing([])
                 model.showExampleSession([])

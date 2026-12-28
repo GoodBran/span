@@ -6,6 +6,8 @@ public protocol HelperProtocol {
     func check(reply: @escaping @Sendable (Int) -> Void)
     /// Replies after the session has finished restoring network settings.
     func begin(_ payload: Data, reply: @escaping @Sendable (String?) -> Void)
+    /// What each device has used in this session, as `SharedTraffic`. Nothing when the session isn't shared.
+    func traffic(reply: @escaping @Sendable (Data?) -> Void)
     func end()
 }
 
@@ -15,7 +17,7 @@ public protocol HelperClient {
 }
 
 public enum HelperService {
-    public static let version = 2
+    public static let version = 3
     public static let name = Distribution.Component.guardTool.rawValue
     public static let plist = name + ".plist"
 

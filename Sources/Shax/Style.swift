@@ -70,6 +70,7 @@ struct Paint {
     var title: Color { dark ? Color(0xF5F5F7) : Color(0x102D4F) }
     var subtitle: Color { dark ? Color(0xC3C5C9) : Color(0x435F7D) }
     var glass: Color { dark ? Color(0x252526, alpha: 0.86) : .white.opacity(0.91) }
+    var upload: Color { dark ? Color(0x1FB58F) : Color(0x0FA68A) }
     var red: Color { dark ? Color(0xFF6961) : Color(0xC72726) }
     var orange: Color { dark ? Color(0xFF9F40) : Color(0xC2570C) }
     var green: Color { dark ? Color(0x30D158) : Color(0x038766) }

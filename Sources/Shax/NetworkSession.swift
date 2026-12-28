@@ -31,6 +31,13 @@ final class NetworkSession: @unchecked Sendable {
         }
     }
 
+    private final class Answer: @unchecked Sendable {
+        private let lock = NSLock()
+        private var data: Data??
+        var value: Data?? { lock.withLock { data } }
+        func set(_ value: Data?) { lock.withLock { data = .some(value) } }
+    }
+
     private let connection: NSXPCConnection
     private let state = State()
 
@@ -90,6 +97,18 @@ final class NetworkSession: @unchecked Sendable {
             try await Task.sleep(for: .milliseconds(50))
         }
         throw Problem("The network service didn’t start in time.")
+    }
+
+    /// What each device has used so far. Nil when the helper has nothing to say in time.
+    func traffic() async -> SharedTraffic? {
+        let answer = Answer()
+        guard ready, let helper = try? remote() else { return nil }
+        helper.traffic { answer.set($0) }
+        for _ in 0..<120 {
+            if let data = answer.value { return data.flatMap { try? JSONDecoder().decode(SharedTraffic.self, from: $0) } }
+            guard ready, (try? await Task.sleep(for: .milliseconds(10))) != nil else { return nil }
+        }
+        return nil
     }
 
     var ready: Bool { state.ready }

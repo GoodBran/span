@@ -25,7 +25,8 @@ gzip -dc "$out/mihomo.gz" > "$out/mihomo-arm64"
 gzip -dc "$out/mihomo-x86_64.gz" > "$out/mihomo-x86_64"
 chmod 755 "$out/mihomo-arm64" "$out/mihomo-x86_64"
 lipo -create "$out/mihomo-arm64" "$out/mihomo-x86_64" -output "$out/mihomo.new"
-lipo "$out/mihomo.new" -verify_arch arm64 x86_64
+lipo "$out/mihomo.new" -verify_arch arm64
+lipo "$out/mihomo.new" -verify_arch x86_64
 # Give development smoke tests a valid local signature. The distribution archive signs both slices again.
 codesign --force --sign - --timestamp=none "$out/mihomo.new"
 mv "$out/mihomo.new" "$out/mihomo"

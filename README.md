@@ -4,7 +4,7 @@
 
 Bring your own servers. Compare latency, switch locations from the menu bar, and decide which domains go through your proxy.
 
-**[Download for Mac](https://github.com/GoodBran/span/releases/download/v0.8.0/Span-0.8.0-macOS-universal.zip)** · [Website](https://span.goodbran.com/) · [Setup](https://span.goodbran.com/support/) · [Privacy](https://span.goodbran.com/privacy/) · [Releases](https://github.com/GoodBran/span/releases)
+**[Download for Mac](https://github.com/GoodBran/span/releases/download/v0.9.0/Span-0.9.0-macOS-universal.zip)** · [Website](https://span.goodbran.com/) · [Setup](https://span.goodbran.com/support/) · [Privacy](https://span.goodbran.com/privacy/) · [Releases](https://github.com/GoodBran/span/releases)
 
 One signed, notarized app for **Apple silicon and Intel** Macs running **macOS 15 or later**.
 
@@ -18,7 +18,7 @@ Span uses provider labels and an offline map to group servers. Correct any locat
 
 Rules, subscriptions and shared devices can all change while you’re connected. After sleep, a network change or a restart, Span reconnects by itself.
 
-[Sharing](https://span.goodbran.com/support/#gateway) gives selected devices, or everyone on a trusted private network including guests, the same connection over IPv4.
+[Sharing](https://span.goodbran.com/support/#gateway) gives selected devices, or everyone on a trusted private network including guests, the same connection over IPv4. Activity shows how much each device uses.
 
 ## Build from source
 

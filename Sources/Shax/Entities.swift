@@ -8,6 +8,7 @@ enum Page: String, CaseIterable, Identifiable {
     case gateway = "Gateway"
     case rules = "Rules"
     case settings = "Settings"
+    case activity = "Activity"
     var id: Self { self }
 
 }
@@ -103,7 +104,7 @@ struct Device: Identifiable, Codable {
     var allowed = true
 
     // Decorative only. The allowed address is the sole device identifier.
-    var symbol: String {
+    static func symbol(for name: String) -> String {
         let label = name.lowercased()
         if label.contains("iphone") { return "iphone" }
         if label.contains("ipad") { return "ipad" }
@@ -192,6 +193,8 @@ struct Preferences: Codable, Sendable {
     var policy: Policy = .rules
     var devices: [Device] = []
     var deviceNetwork: Link?
+    /// Names given in Activity, by hardware address where there is one. They outlast the traffic history.
+    var deviceNames: [String: String]?
     // Separate from the saved list so switching access modes never moves or erases it.
     var allDevicesNetwork: Link?
     var rules: [Rule] = []

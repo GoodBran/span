@@ -13,25 +13,25 @@ struct GatewayView: View {
     @ViewBuilder private var deviceList: some View {
         ForEach($model.prefs.devices) { $device in
             HStack(spacing: 12) {
-                Badge(symbol: device.symbol, size: 36)
+                Badge(symbol: Device.symbol(for: model.name(of: device)), size: 36)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(device.name).lineLimit(1).truncationMode(.middle)
+                    Text(model.name(of: device)).lineLimit(1).truncationMode(.middle)
                     if let note = pending(device) {
                         Text(note).font(.system(size: 12)).foregroundStyle(p.muted).transition(.opacity)
                     }
                 }.smoothly(Motion.page, pending(device))
                 Spacer(minLength: 0)
                 Text(device.id).monospacedDigit().foregroundStyle(.secondary).fixedSize()
-                Toggle("Allow \(device.name)", isOn: $device.allowed)
+                Toggle("Allow \(model.name(of: device))", isOn: $device.allowed)
                     .toggleStyle(.switch).labelsHidden().disabled(offline || newNetwork)
-                Button("Remove \(device.name)", systemImage: "minus.circle") {
+                Button("Remove \(model.name(of: device))", systemImage: "minus.circle") {
                     let id = device.id
                     model.prefs.devices.removeAll { $0.id == id }
                 }
                 .labelStyle(.iconOnly).buttonStyle(.borderless)
                 .foregroundStyle(.secondary)
-                .help("Remove \(device.name)")
+                .help("Remove \(model.name(of: device))")
             }.frame(minHeight: 58)
             Divider().padding(.leading, 33)
         }
@@ -252,6 +252,30 @@ struct GatewayView: View {
         }.padding(.top, 9)
     }
 
+    /// Who is using it right now. The rest is on its own page.
+    private var activity: some View {
+        let count = model.activeDevices(), rates = model.sharedRates
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return Button {
+            model.page = .activity
+        } label: {
+            HStack(spacing: 12) {
+                Badge(symbol: "waveform.path.ecg", size: 36)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(count == 0 ? "No active devices" : count == 1 ? "1 active device" : "\(count) active devices")
+                    Text(
+                        count == 0
+                            ? "They appear once they use this connection."
+                            : "↓ \(Rates.speed(rates.down))   ↑ \(Rates.speed(rates.up))"
+                    ).font(.system(size: 12.5)).monospacedDigit().foregroundStyle(p.muted)
+                }
+                Spacer()
+                Text("Activity").foregroundStyle(p.muted)
+                NextArrow()
+            }.padding(.horizontal, 16).frame(height: 62).paper().hoverFill(shape)
+        }.buttonStyle(Tap()).help("See what each device uses")
+    }
+
     /// Everything stays editable here. Nothing changes for the devices until Update Sharing.
     private var active: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -291,17 +315,16 @@ struct GatewayView: View {
                 }.disabled(model.busy)
             }.padding(.top, 18).padding(.bottom, 11)
             if model.allowAllDevices {
-                RowGroup {
-                    Detail(
-                        name: "All devices on this network", value: model.link?.subnetCIDR ?? "", symbol: "person.2",
-                        height: 58)
-                }
-                Label("Guests on this network can use the connection too.", systemImage: "exclamationmark.triangle")
-                    .font(.system(size: 13)).foregroundStyle(p.muted).padding(.top, 11)
+                activity
                 Spacer(minLength: 0)
             } else {
                 if newNetwork { otherNetwork.padding(.bottom, 11) }
-                ScrollView { RowGroup { deviceList }.padding(1) }.scrollBounceBehavior(.basedOnSize).padding(-1)
+                ScrollView {
+                    VStack(spacing: 11) {
+                        activity
+                        RowGroup { deviceList }
+                    }.padding(1)
+                }.scrollBounceBehavior(.basedOnSize).padding(-1)
                     .smoothly(Motion.settle, model.prefs.devices.map(\.id))
             }
             HStack {
@@ -326,6 +349,8 @@ struct GatewayView: View {
             return model.gatewayAccess == .off
                 ? "Allow at least one device, or stop sharing." : "Applies after a short reconnect"
         }
-        return "This Mac stays awake while it shares. Keep its lid open."
+        return model.allowAllDevices
+            ? "Guests can connect too. Keep this Mac’s lid open."
+            : "This Mac stays awake while it shares. Keep its lid open."
     }
 }

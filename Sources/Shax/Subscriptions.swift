@@ -180,6 +180,18 @@ final class Vault {
     }
     func removeList(_ id: UUID) { try? FileManager.default.removeItem(at: listFile(id)) }
 
+    /// Traffic changes all the time, so it has a file of its own too.
+    private var usageFile: URL { location.deletingLastPathComponent().appending(path: "activity.sealed") }
+    func readUsage() throws -> Usage? {
+        guard FileManager.default.fileExists(atPath: usageFile.path) else { return nil }
+        let box = try AES.GCM.SealedBox(combined: Data(contentsOf: usageFile))
+        return try JSONDecoder().decode(Usage.self, from: AES.GCM.open(box, using: sessionKey ?? loadKey(false)))
+    }
+    func writeUsage(_ usage: Usage) throws { try seal(JSONEncoder().encode(usage), to: usageFile) }
+    func removeUsage() throws {
+        if FileManager.default.fileExists(atPath: usageFile.path) { try FileManager.default.removeItem(at: usageFile) }
+    }
+
     func write(_ preferences: Preferences) throws {
         try seal(JSONEncoder().encode(preferences), to: location)
     }

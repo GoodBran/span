@@ -25,6 +25,9 @@ private func request(_ access: GatewayAccess, on link: Link = homeLAN) -> Networ
     #expect(rules.contains("block drop out quick on ! utun9 inet from <clients> to any"))
     let config = try #require(JSONSerialization.jsonObject(with: gateway.bridgeConfiguration()) as? [String: Any])
     #expect(config["allow-lan"] as? Bool == false)
+    #expect(config["external-controller-unix"] as? String == "api.sock" && config["external-controller"] == nil)
+    let alone = try JSONSerialization.jsonObject(with: request(.off).bridgeConfiguration()) as? [String: Any]
+    #expect(alone != nil && alone?["external-controller-unix"] == nil)
     #expect((config["dns"] as? [String: Any])?["listen"] as? String == "192.168.3.25:53")
 }
 

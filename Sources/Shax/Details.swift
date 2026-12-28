@@ -12,6 +12,12 @@ struct ConnectionDetails: View {
             HStack {
                 Text(correcting ? "Location Label" : "Connection Details").font(.system(size: 17, weight: .semibold))
                 Spacer()
+                if !correcting {
+                    Button("Show Activity") {
+                        dismiss()
+                        model.page = .activity
+                    }
+                }
                 Button(correcting ? "Cancel" : "Done") {
                     if correcting { correcting = false } else { dismiss() }
                 }.keyboardShortcut(.defaultAction)

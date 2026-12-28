@@ -56,10 +56,10 @@ private final class EndlessServer: @unchecked Sendable {
 private final class Download {
     private let client = Process()
     private let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    init(_ port: Int) throws {
+    init(_ port: Int, from source: String = "127.0.0.1") throws {
         client.executableURL = URL(filePath: "/usr/bin/curl")
         client.arguments = [
-            "-q", "-sN", "--max-time", "60", "--noproxy", "", "--proxy", "http://127.0.0.1:\(port)", "-o", file.path,
+            "-q", "-sN", "--interface", source, "--max-time", "60", "--noproxy", "", "--proxy", "http://127.0.0.1:\(port)", "-o", file.path,
             "http://download.example/",
         ]
         try client.run()
@@ -81,6 +81,28 @@ private final class Download {
 private func profile(_ servers: [(String, Int)]) -> Data {
     Data(("proxies:\n" + servers.map { "- {name: \"\($0.0)\", type: http, server: 127.0.0.1, port: \($0.1)}" }
         .joined(separator: "\n")).utf8)
+}
+
+/// An address this Mac has on a private network, even while a VPN carries its traffic.
+private let networkAddress: String? = {
+    var list: UnsafeMutablePointer<ifaddrs>?
+    guard getifaddrs(&list) == 0 else { return nil }
+    defer { freeifaddrs(list) }
+    return sequence(first: list, next: { $0?.pointee.ifa_next }).lazy.compactMap { entry -> String? in
+        guard let entry = entry?.pointee, let address = entry.ifa_addr, address.pointee.sa_family == UInt8(AF_INET),
+            String(cString: entry.ifa_name).hasPrefix("en")
+        else { return nil }
+        var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+        guard getnameinfo(address, socklen_t(address.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0
+        else { return nil }
+        return host.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
+    }.first { neighbor(of: $0).accepts($0) }
+}()
+/// Some other machine on the same network, so this Mac's address counts as a device.
+private func neighbor(of address: String) -> Link {
+    let start = address.split(separator: ".").dropLast().joined(separator: ".")
+    let other = address == start + ".2" ? ".3" : ".2"
+    return Link(service: "", interface: "en0", address: start + other, mask: "255.255.255.0", router: "")
 }
 
 @Suite(.serialized, .enabled(if: EngineLocation.binary != nil))
@@ -204,6 +226,46 @@ struct LiveChangeTests {
         #expect(!model.connected && model.empty && model.problem == nil && !engine.lifetime.process.isRunning)
     }
 
+    /// The helper's own way of counting, with this Mac's network address standing in for another device.
+    @Test(.enabled(if: networkAddress != nil))
+    func realTrafficIsCountedByDevice() async throws {
+        let address = try #require(networkAddress)
+        let endless = try EndlessServer()
+        defer { endless.stop() }
+        let feed = try await Importer.parse(Subscription(name: "Plan", payload: profile([("One", endless.port)])))
+        var prefs = Preferences()
+        prefs.feeds = [feed]
+        let engine = Core(), port = try freePort()
+        _ = try await engine.launch(prefs)
+        try await engine.select(feed.servers[0].id)
+        try await engine.listen(port: port)
+        let own = try Download(port), device = try Download(port, from: address)
+        defer { own.stop(); device.stop() }
+        #expect(try await own.flows())
+        #expect(try await device.flows())
+
+        let control = Controller(socketPath: engine.lifetime.directory.appending(path: "api.sock").path)
+        var meter = TrafficMeter(neighbor(of: address))
+        meter.read(try control.request("/connections"))
+        let first = try #require(meter.report.devices[address]?.amount)
+        #expect(meter.report.devices.count == 1 && first.down > 0 && first.up > 0)
+        #expect(try await device.flows())
+        meter.read(try control.request("/connections"))
+        let second = try #require(meter.report.devices[address]?.amount)
+        #expect(second.down > first.down)
+        // Once it's gone the engine forgets it. The meter doesn't.
+        device.stop()
+        for _ in 0..<40 {
+            try await Task.sleep(for: .milliseconds(50))
+            let now = try control.request("/connections")
+            meter.read(now)
+            if (now["connections"] as? [Any])?.count == 1 { break }
+        }
+        let final = try #require(meter.report.devices[address]?.amount)
+        #expect(final.down >= second.down && meter.report.unmatched.total < 200)
+        await engine.stop()
+    }
+
     @Test @MainActor func sharingAndCoverageSwitchInPlaceAndGoBackOnFailure() async throws {
         let service = TestService()
         let listener = NSXPCListener.anonymous()
@@ -233,6 +295,11 @@ struct LiveChangeTests {
         model.share()
         try await settle(model)
         #expect(model.sharing && model.gatewayStatus == "1 device allowed" && service.stops == 1)
+        // The helper's numbers reach the history. Without them nothing is guessed.
+        service.report(SharedTraffic(devices: ["192.168.2.31": .init(amount: Amount(down: 7000, up: 300), hardware: "phone")]))
+        try await settle(model) { model.usage.totals(.now)["phone"] != nil }
+        #expect(model.usage.totals(.now)["phone"] == Amount(down: 7000, up: 300) && model.activeDevices() == 1)
+        #expect(model.deviceName("phone") == "iPhone")
         // New devices wait for the update.
         model.prefs.devices.append(Device(name: "iPad", id: "192.168.2.32"))
         #expect(model.accessChanged && !model.isAllowed("192.168.2.32") && model.connectedCount == 1)

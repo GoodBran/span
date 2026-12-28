@@ -124,6 +124,9 @@ func session(_ request: NetworkRequest, owner: SessionOwner) throws {
         if request.sharing { try gateway.enable(on: tunnel) }
         guard alive() else { throw Problem("Session cancelled.") }
         try service.apply()
+        let counter = request.sharing ? TrafficCounter(request) : nil
+        owner.count(with: counter)
+        defer { owner.count(with: nil) }
         owner.ready()
         var tick = 0
         var continuity = Continuity(request.link)
@@ -139,6 +142,8 @@ func session(_ request: NetworkRequest, owner: SessionOwner) throws {
                             : "The network changed. Reconnect on the new network.")
                 }
             }
+            // Often enough to catch most connections that only last a moment.
+            _ = counter?.read()
             Thread.sleep(forTimeInterval: 0.3)
             tick += 1
         }

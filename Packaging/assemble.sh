@@ -14,8 +14,10 @@ identity=-
 if [ "$build" = release ]; then
   identity="${SHAX_LOCAL_SIGNING_IDENTITY:--}"
 fi
+# Where the products go depends on the version of the Swift tools.
+products="$(swift build -c "$build" --show-bin-path)"
 mkdir -p "$contents/MacOS" "$contents/Helpers" "$contents/Resources"
-cp ".build/$build/Span" "$contents/MacOS/Span.new"
+cp "$products/Span" "$contents/MacOS/Span.new"
 mv "$contents/MacOS/Span.new" "$contents/MacOS/Span"
 cp Packaging/Info.plist "$contents/"
 if [ "$*" = demo ]; then
@@ -23,7 +25,7 @@ if [ "$*" = demo ]; then
   plutil -replace CFBundleName -string "Span Demo" "$contents/Info.plist"
   plutil -replace CFBundleDisplayName -string "Span Demo" "$contents/Info.plist"
 else
-  cp ".build/$build/ShaxGuard" "$contents/Helpers/ShaxGuard.new"
+  cp "$products/ShaxGuard" "$contents/Helpers/ShaxGuard.new"
   codesign --force --sign "$identity" --options runtime --timestamp=none --identifier local.shax.guard "$contents/Helpers/ShaxGuard.new"
   mv "$contents/Helpers/ShaxGuard.new" "$contents/Helpers/ShaxGuard"
   if [ "$build" = release ]; then

@@ -61,6 +61,12 @@ final class TestService: NSObject, NSXPCListenerDelegate, HelperProtocol, @unche
     private var completed = 0
     private var refusals = [String]()
     private var accepted = [NetworkRequest]()
+    private var shared: SharedTraffic?
+    /// What the devices have used, or nil to give no answer.
+    func report(_ traffic: SharedTraffic?) { lock.withLock { shared = traffic } }
+    func traffic(reply: @escaping @Sendable (Data?) -> Void) {
+        reply(lock.withLock { shared }.flatMap { try? JSONEncoder().encode($0) })
+    }
     /// Requests that were let through, in order.
     var sessions: [NetworkRequest] { lock.withLock { accepted } }
     /// Turn down the next requests, one reason each.
@@ -141,7 +147,13 @@ final class TestService: NSObject, NSXPCListenerDelegate, HelperProtocol, @unche
         #expect(!channel.ready)
         try await channel.begin(exampleRequest())
         #expect(channel.ready)
+        #expect(await channel.traffic() == nil)
+        let used = SharedTraffic(devices: ["192.168.2.31": .init(amount: Amount(down: 5, up: 2), hardware: "aa:00:00:00:00:01")])
+        service.report(used)
+        #expect(await channel.traffic() == used)
+        service.report(nil)
         try await channel.stop()
+        #expect(await channel.traffic() == nil)
         #expect(!channel.ready && service.stops == index)
     }
     let failed = client()

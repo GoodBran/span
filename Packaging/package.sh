@@ -19,7 +19,8 @@ check_signature() {
     codesign -dv "$2" 2>&1 | grep 'flags=.*runtime' >/dev/null
 }
 for executable in MacOS/Span Helpers/ShaxGuard Helpers/mihomo; do
-    lipo "$app/Contents/$executable" -verify_arch arm64 x86_64
+    lipo "$app/Contents/$executable" -verify_arch arm64
+    lipo "$app/Contents/$executable" -verify_arch x86_64
 done
 [[ $(stat -f %z "$app/Contents/Helpers/mihomo") -le 134217728 ]]
 check_signature com.goodbran.shax "$app"
