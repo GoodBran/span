@@ -73,9 +73,9 @@ struct SpanApp: App {
                     .disabled(model.busy || model.panel != nil)
                 }
                 Divider()
-                Button("Test Latency") { model.testLatency() }
+                Button(model.testingLatency ? "Stop Testing" : "Test Latency") { model.testLatency() }
                     .keyboardShortcut("t")
-                    .disabled(model.busy || model.empty || !model.hasEngine || model.panel != nil)
+                    .disabled((model.busy && !model.testingLatency) || model.speed.running || model.empty || !model.hasEngine || model.panel != nil)
                 Button("Refresh Subscriptions") { model.refresh(model.prefs.feeds) }
                     .keyboardShortcut("r")
                     .disabled(!model.canRefresh || model.panel != nil)

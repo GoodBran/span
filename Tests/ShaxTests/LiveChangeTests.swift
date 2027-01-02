@@ -130,6 +130,8 @@ struct LiveChangeTests {
         let download = try Download(port)
         defer { download.stop() }
         #expect(try await download.flows())
+        let snapshot = try await engine.totals()
+        #expect(snapshot.proxied.values.contains { $0.server == tokyo && $0.download > 0 })
 
         // The list's contents, the provider's file with a new note, and a removed server: all without a break.
         routing.lists[list.id] = try RuleSet(Data("two.example".utf8))
@@ -174,7 +176,10 @@ struct LiveChangeTests {
         prefs.preferredID = prefs.servers.first?.id
         prefs.wholeMac = whole
         prefs.port = try freePort()
-        return AppModel(settings: prefs)
+        let model = AppModel(settings: prefs)
+        // These fixtures serve local markers or simulate helper sessions without an internet uplink.
+        model.checkServer = { _, _ in .passed(10) }
+        return model
     }
     @MainActor private func settle(_ model: AppModel, until done: () -> Bool = { true }) async throws {
         for _ in 0..<400 where model.busy || !done() { try await Task.sleep(for: .milliseconds(25)) }
@@ -421,6 +426,7 @@ struct LiveChangeTests {
         let next = AppModel(settings: restored)
         defer { next.shutdown() }
         next.system = system
+        next.checkServer = model.checkServer
         next.resume()
         try await settle(next) { next.connected }
         #expect(next.sharing && next.connectedCount == 2 && next.problem == nil)

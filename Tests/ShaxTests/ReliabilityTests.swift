@@ -102,6 +102,8 @@ struct ReliabilityTests {
         prefs.wholeMac = false
         prefs.port = try freePort()
         model.prefs = prefs
+        // This test interrupts the process itself. There is no Trojan server at this address.
+        model.checkServer = { _, _ in .passed(10) }
         var notices = 0
         model.notifyLoss = { _ in notices += 1 }
 
@@ -139,8 +141,8 @@ struct ReliabilityTests {
             - {name: "Slow", type: http, server: 127.0.0.1, port: \(slow.port)}
             """.utf8))]
         let engine = Core()
-        _ = try await engine.launch(prefs)
-        async let delays = engine.latencies(target: "http://127.0.0.1:\(slow.port)/")
+        let nodes = try await engine.launch(prefs)
+        async let delays = engine.checkServers(nodes.map(\.id), targets: ["http://127.0.0.1:\(slow.port)/"])
         try await Task.sleep(for: .milliseconds(200))
         let start = ContinuousClock.now
         _ = try await engine.totals()

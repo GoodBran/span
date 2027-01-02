@@ -10,6 +10,13 @@ public struct Controller: Sendable {
     public func request(
         _ path: String, method: String = "GET", body: [String: Any]? = nil, timeout: Int = 3, accepting: Int? = nil
     ) throws -> [String: Any] {
+        try response(path, method: method, body: body, timeout: timeout, accepting: accepting.map { [$0] } ?? []).body
+    }
+
+    /// Some endpoints signal the result of a check using HTTP status codes.
+    public func response(
+        _ path: String, method: String = "GET", body: [String: Any]? = nil, timeout: Int = 3, accepting: Set<Int> = []
+    ) throws -> (status: Int, body: [String: Any]) {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw unavailable }
         defer { close(fd) }
@@ -56,13 +63,13 @@ public struct Controller: Sendable {
             let headers = String(data: response[..<boundary.lowerBound], encoding: .utf8),
             let code = headers.split(separator: " ").dropFirst().first.flatMap({ Int($0) })
         else { throw unavailable }
-        guard (200..<300).contains(code) || code == accepting else {
+        guard (200..<300).contains(code) || accepting.contains(code) else {
             throw Problem(
                 "The engine could not complete the request (HTTP \(code)). Check the server and try again.")
         }
         let data = response[boundary.upperBound...]
-        if data.isEmpty { return [:] }
+        if data.isEmpty { return (code, [:]) }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw unavailable }
-        return json
+        return (code, json)
     }
 }

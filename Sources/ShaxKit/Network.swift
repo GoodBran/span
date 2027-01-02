@@ -57,6 +57,10 @@ public struct Link: Equatable, Codable, Sendable {
     }
 
     public var physical: Bool { interface.wholeMatch(of: /en[0-9]+/) != nil }
+    /// Both engines must resolve outside the TUN, even after macOS points DNS at the bridge.
+    public static func resolvers(on interface: String) -> [String] {
+        ["https://1.1.1.1/dns-query#\(interface)", "https://8.8.8.8/dns-query#\(interface)"]
+    }
     public var privateLAN: Bool { privateSubnet != nil }
     public var subnetCIDR: String? { privateSubnet?.cidr }
 
@@ -155,7 +159,7 @@ public struct NetworkRequest: Codable, Sendable {
             "enable": true, "listen": "\(dnsAddress):53", "ipv6": false,
             "enhanced-mode": "fake-ip", "fake-ip-range": "198.18.0.1/16",
             "fake-ip-filter": ["+.local", "+.lan", "localhost"],
-            "nameserver": ["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"],
+            "nameserver": Link.resolvers(on: link.interface),
         ]
         let tun: [String: Any] = [
             "enable": true, "auto-route": true, "auto-detect-interface": true, "mtu": 1500,

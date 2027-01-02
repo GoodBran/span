@@ -130,6 +130,61 @@ enum Base64 {
     }
 }
 
+extension Subscription {
+    /// Mihomo reads Hysteria 2 port hopping from the authority, not the mport query.
+    /// Only translate the engine's copy. Keep the original for refresh, display and edits.
+    static func enginePayload(_ data: Data) throws -> Data {
+        let original = try checked(data)
+        guard let input = String(data: original, encoding: .utf8) else { return original }
+        let text = input.contains(":") ? input : Base64.text(input) ?? input
+        guard text.contains("mport=") else { return original }
+        var changed = false
+        let lines = text.components(separatedBy: "\n").map { line in
+            guard let converted = hoppingLink(line) else { return line }
+            changed = true
+            return converted
+        }
+        return changed ? Data(lines.joined(separator: "\n").utf8) : original
+    }
+
+    private static func hoppingLink(_ line: String) -> String? {
+        guard let scheme = line.range(of: "://"),
+            ["hy2", "hysteria2"].contains(line[..<scheme.lowerBound].lowercased()),
+            let query = line[..<(line.firstIndex(of: "#") ?? line.endIndex)].firstIndex(of: "?"),
+            let item = line[line.index(after: query)...].prefix(while: { $0 != "#" && !$0.isWhitespace })
+                .split(separator: "&").first(where: { $0.hasPrefix("mport=") }),
+            let ports = item.dropFirst(6).removingPercentEncoding, validPorts(ports)
+        else { return nil }
+        let authority = line[scheme.upperBound..<query].prefix { $0 != "/" }
+        guard let at = authority.lastIndex(of: "@") else { return nil }
+        let host = authority[authority.index(after: at)...]
+        let end = host.firstIndex(of: "]") ?? host.startIndex
+        // A native range already supplied by the provider takes precedence.
+        let start: String.Index
+        if let colon = host[end...].lastIndex(of: ":") {
+            guard UInt16(host[host.index(after: colon)...]) != nil else { return nil }
+            start = colon
+        } else {
+            start = host.endIndex
+        }
+        return String(line[..<start]) + ":" + ports + line[authority.endIndex...]
+    }
+
+    private static func validPorts(_ value: String) -> Bool {
+        let groups = value.split(separator: ",", omittingEmptySubsequences: false)
+        guard groups.count <= 28 else { return false } // Mihomo's range limit
+        var total = 0
+        for group in groups {
+            let ends = group.split(separator: "-", omittingEmptySubsequences: false)
+            guard ends.count <= 2, ends.allSatisfy({ $0.utf8.allSatisfy { (48...57).contains($0) } }),
+                let first = UInt16(ends[0]), let last = UInt16(ends[ends.count - 1]),
+                first > 0, last >= first else { return false }
+            total += Int(last - first) + 1
+        }
+        return total <= 65535
+    }
+}
+
 /// One share link. Changing a value rewrites that part and keeps the rest.
 struct ShareLink {
     private enum Format {
@@ -141,6 +196,7 @@ struct ShareLink {
     private let scheme: String
     private let format: Format
     private var query = [String]()
+    private var originalPort: String?
     var name: String
     var values: ServerValues
 
@@ -164,6 +220,7 @@ struct ShareLink {
             name = parts.name
             query = parts.query
             format = .address(tail: parts.path)
+            originalPort = parts.port
             values = [.address: parts.host, .port: parts.port]
             let login = user.split(separator: ":", maxSplits: 1).map { $0.removingPercentEncoding ?? String($0) }
             switch scheme {
@@ -217,6 +274,9 @@ struct ShareLink {
         case .address(let tail):
             let login = [values[.userID], values[.password]].compactMap { $0 }.map(Self.encoded).joined(separator: ":")
             var items = query
+            if ["hysteria2", "hy2"].contains(scheme), values[.port] != originalPort {
+                items.removeAll { $0.hasPrefix("mport=") }
+            }
             if let tls = values[.tlsName], tls != Self.parameter("sni", in: query) {
                 items = items.filter { !$0.hasPrefix("sni=") }
                 if !tls.isEmpty { items.append("sni=" + Self.encoded(tls)) }

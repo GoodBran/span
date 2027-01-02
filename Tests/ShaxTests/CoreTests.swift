@@ -69,8 +69,8 @@ final class FixtureServer: @unchecked Sendable {
             write("HTTP/1.1 200 Connection Established\r\n\r\n")
             _ = readHeader()
         }
+        Thread.sleep(forTimeInterval: delay)
         if marker == "204" {
-            Thread.sleep(forTimeInterval: delay)
             write("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
         } else {
             write("HTTP/1.1 200 OK\r\nContent-Length: \(marker.utf8.count)\r\nConnection: close\r\n\r\n\(marker)")
@@ -104,7 +104,7 @@ func freePort() throws -> Int {
 
 @Suite(.serialized, .enabled(if: EngineLocation.binary != nil))
 struct EngineTests {
-    @Test func localTrojanAndShadowsocksRoundTrips() async throws {
+    @Test func localProtocolRoundTrips() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions: 0o700])
@@ -121,6 +121,10 @@ struct EngineTests {
         let a = try freePort()
         var b = try freePort()
         while a == b { b = try freePort() }
+        var ws = try freePort()
+        while [a, b].contains(ws) { ws = try freePort() }
+        var hy = try freePort()
+        while [a, b, ws].contains(hy) { hy = try freePort() }
         let config = """
         log-level: error
         listeners:
@@ -137,6 +141,21 @@ struct EngineTests {
           port: \(b)
           cipher: aes-256-gcm
           password: \(token)
+        - name: private-vless
+          type: vless
+          listen: 127.0.0.1
+          port: \(ws)
+          ws-path: /test
+          users: [{username: test, uuid: \(token)}]
+          certificate: ./test.pem
+          private-key: ./test.key
+        - name: private-hy2
+          type: hysteria2
+          listen: 127.0.0.1
+          port: \(hy)
+          users: {test: \(token)}
+          certificate: ./test.pem
+          private-key: ./test.key
         rules:
         - IP-CIDR,127.0.0.1/32,DIRECT,no-resolve
         - MATCH,REJECT
@@ -148,7 +167,7 @@ struct EngineTests {
         try inbound.run()
         defer { if inbound.isRunning { inbound.terminate(); inbound.waitUntilExit() } }
         for _ in 0..<60 {
-            if !Loopback.canBind(a) && !Loopback.canBind(b) { break }
+            if [a, b, ws, hy].allSatisfy({ !Loopback.canBind($0) }) { break }
             try await Task.sleep(for: .milliseconds(40))
         }
         // The self-signed certificate is valid only in this disposable, loopback-only test.
@@ -158,19 +177,42 @@ struct EngineTests {
         - {name: "B", type: ss, server: 127.0.0.1, port: \(b), cipher: aes-256-gcm, password: \(token)}
         """
         var prefs = Preferences()
-        prefs.feeds = [Subscription(name: "Private", payload: Data(profile.utf8))]
+        let pem = try String(contentsOf: root.appending(path: "test.pem"), encoding: .utf8)
+        let der = try #require(Data(base64Encoded: pem.split(whereSeparator: \.isNewline).dropFirst().dropLast().joined()))
+        let pin = SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
+        // The primary Hysteria port has no QUIC server. Only the mport range can work.
+        let links = """
+        vless://\(token)@127.0.0.1:\(ws)?type=ws&security=tls&host=localhost&path=%2Ftest&sni=localhost&fp=chrome&pcs=\(pin)#WS
+        hysteria2://\(token)@127.0.0.1:9/?mport=\(hy)-\(hy)&sni=localhost&pinSHA256=\(pin)&insecure=false#HY
+        """
+        prefs.feeds = [Subscription(name: "Private", payload: Data(profile.utf8)),
+                       Subscription(name: "Links", payload: Data(links.utf8).base64EncodedData())]
         let target = try FixtureServer(marker: "received")
         defer { target.stop() }
         let url = "http://127.0.0.1:\(target.port)/"
         let engine = Core()
         let nodes = try await engine.launch(prefs)
-        try #require(nodes.count == 2 && inbound.isRunning)
+        try #require(nodes.count == 4 && inbound.isRunning)
         let port = try freePort()
         try await engine.select(nodes[0].id)
         try await engine.listen(port: port)
         #expect(try requestVia(port, url: url) == "received")
         try await engine.select(nodes[1].id)
         #expect(try requestVia(port, url: url) == "received")
+        let good = try FixtureServer(marker: "204")
+        defer { good.stop() }
+        // Exercise Whole Mac's interface binding and encrypted resolver configuration without
+        // changing a system route. All test servers have literal loopback addresses.
+        try await engine.update(prefs, interface: "lo0", server: nodes[2].id)
+        for node in nodes.suffix(2) {
+            try await engine.select(node.id)
+            #expect(try requestVia(port, url: url, socks: true) == "received", "\(node.transport)")
+            let first = try await engine.check(node.id, targets: [url])
+            #expect(first == .failed(.response), "HTTP 200 isn't the expected 204")
+            let retry = try await engine.check(node.id, targets: [url, "http://127.0.0.1:\(good.port)/"])
+            if case .failed(let reason) = retry { Issue.record("\(node.transport) retry failed: \(reason)") }
+        }
+        try await engine.select(nodes[1].id)
         inbound.terminate()
         inbound.waitUntilExit()
         #expect(try requestVia(port, url: url).isEmpty)
@@ -201,6 +243,7 @@ struct EngineTests {
         let port = try freePort()
         model.prefs.port = port
         model.prefs.defaultPath = .direct
+        model.checkServer = { try await $0.check($1, targets: ["http://127.0.0.1:\(origin.port)/"]) }
         model.setConnected(true)
         for _ in 0..<120 where model.busy { try await Task.sleep(for: .milliseconds(50)) }
         try #require(model.connected, "\(model.problem ?? "no status")")
@@ -220,9 +263,9 @@ struct EngineTests {
         #expect(!reopened.prefs.wholeMac && reopened.selectedFeed?.name == "Local testing")
         let core = Core()
         let nodes = try await core.launch(reopened.prefs)
-        let delays = try await core.latencies(target: url)
+        let delays = try await core.checkServers(nodes.map(\.id), targets: [url])
         await core.stop()
-        #expect((delays[nodes[0].id] ?? 0) > 0, "Observed test delays: \(delays)")
+        guard case .passed = delays[nodes[0].id] else { Issue.record("Observed test delays: \(delays)"); return }
     }
     @Test func mixedProxyForwardsThroughSelectedServerAndBlocks() async throws {
         let a = try FixtureServer(marker: "via-first")

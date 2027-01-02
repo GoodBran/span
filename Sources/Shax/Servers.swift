@@ -174,7 +174,7 @@ private struct ServerLine: View {
                 Spacer()
                 Text(server.delayText).font(.system(size: 13)).monospacedDigit().foregroundStyle(p.muted)
             }.frame(height: 52)
-        }.buttonStyle(Tap()).help(server.original ?? server.city)
+        }.buttonStyle(Tap()).help(server.checkHint ?? server.original ?? server.city)
         .revealing(hovering) {
             MoreMenu(label: "Manage \(server.city)") { ServerActions(model: model, server: server) }
         }

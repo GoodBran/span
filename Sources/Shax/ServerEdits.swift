@@ -120,9 +120,14 @@ extension Subscription {
 
     /// Work out which servers to offer, after a refresh or a change.
     mutating func arrange() {
-        let latencies = Dictionary(servers.map { ($0.id, $0.latency) }) { first, _ in first }
+        let previous = Dictionary(servers.map { ($0.id, $0) }) { first, _ in first }
         var all = provided ?? servers
-        for i in all.indices { if let known = latencies[all[i].id] { all[i].latency = known } }
+        for i in all.indices {
+            if let known = previous[all[i].id] {
+                all[i].latency = known.latency
+                all[i].checkFailure = known.checkFailure
+            }
+        }
         provided = all
         let names = all.map { original($0.id) }
         let guesses = Set(names.filter(PlanNote.infer))
@@ -143,6 +148,7 @@ extension Subscription {
 
     /// Take the servers of a newer copy, and keep every choice made about this one.
     mutating func take(_ newer: Subscription) {
+        if payload != newer.payload { speedSamples = nil }
         payload = newer.payload
         provided = newer.provided
         updated = newer.updated
@@ -198,7 +204,11 @@ extension Preferences {
             edits[name] = edit.isEmpty ? nil : edit
             feed.edits = edits.isEmpty ? nil : edits
             // The last test was of another address.
-            if moved, let i = feed.servers.firstIndex(where: { $0.id == id }) { feed.servers[i].latency = nil }
+            if moved, let i = feed.servers.firstIndex(where: { $0.id == id }) {
+                feed.speedSamples?.removeAll { $0.server == id }
+                feed.servers[i].latency = nil
+                feed.servers[i].checkFailure = nil
+            }
         }
         setRegion(region == Regions.infer(server.original ?? server.city) ? nil : region, for: id)
     }

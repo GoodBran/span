@@ -3,7 +3,8 @@ import ShaxKit
 
 struct Totals: Sendable {
     let down, up: Int64
-    let date = Date()
+    var date = Date()
+    var proxied: [String: (server: String, download: Int64)] = [:]
     func added(since previous: Totals) -> Amount { Amount(down: down - previous.down, up: up - previous.up).positive }
     func since(_ previous: Totals) -> Rates {
         let seconds = max(0.1, date.timeIntervalSince(previous.date))
@@ -67,7 +68,8 @@ actor Core {
     private nonisolated var controller: Controller {
         Controller(socketPath: lifetime.directory.appending(path: "api.sock").path)
     }
-    private var known: Set<String> = []
+    /// The actual provider of each server, including overrides in an edited provider.
+    private var known: [String: String] = [:]
     private var stopRequested = false
     /// Where the local proxy listens. Zero before `listen`.
     private(set) var port = 0
@@ -116,6 +118,8 @@ actor Core {
         ]
         var result: [String: Any] = [
             "mode": "rule", "log-level": "silent", "mixed-port": port, "allow-lan": false,
+            // A stalled address must not consume the whole timeout on a multi-address server.
+            "tcp-concurrent": true,
             "external-controller-unix": "api.sock", "find-process-mode": "off", "ipv6": true,
             // Kept in the engine's private folder, so a reload never passes through another server.
             "profile": ["store-selected": true, "store-fake-ip": false],
@@ -129,7 +133,7 @@ actor Core {
         if let interface {
             // Bind the real outbound sockets to the physical link, outside the TUN.
             result["interface-name"] = interface
-            let resolvers = ["https://1.1.1.1/dns-query#\(interface)", "https://8.8.8.8/dns-query#\(interface)"]
+            let resolvers = Link.resolvers(on: interface)
             result["dns"] =
                 [
                     "enable": true, "ipv6": true, "nameserver": resolvers,
@@ -177,11 +181,11 @@ actor Core {
         var next = Setup()
         var edited = [UUID: Edited]()
         for feed in settings.feeds {
-            next.files[feed.provider + ".provider"] = try Subscription.checked(feed.payload)
+            next.files[feed.provider + ".provider"] = try Subscription.enginePayload(feed.payload)
             next.hidden[feed.id] = feed.hiddenNames
             let changes = feed.connectionEdits
             if !changes.isEmpty, let copy = try Profile(feed.payload).replacing(changes) {
-                next.files[feed.provider + "e.provider"] = copy.file
+                next.files[feed.provider + "e.provider"] = try Subscription.enginePayload(copy.file)
                 next.changed[feed.id] = copy.names
                 edited[feed.id] = Edited(file: copy.file, names: copy.names)
             }
@@ -223,7 +227,8 @@ actor Core {
 
     /// Take up edits without a new engine. Open connections survive when only the contents of a file changed.
     func update(
-        _ settings: Preferences, interface: String? = nil, routing: Routing = Routing(), server: String
+        _ settings: Preferences, interface: String? = nil, routing: Routing = Routing(), server: String,
+        verify: (@Sendable () async throws -> Void)? = nil
     ) async throws {
         guard let old = current else { throw Problem("The proxy engine isn’t running.") }
         var next = try Self.setup(settings, interface, routing, port: port)
@@ -234,7 +239,9 @@ actor Core {
             return feed.servers.contains { hidden.contains(feed.original($0.id)) }
         }
         let reload = next.outline != old.outline || next.changed != old.changed || returning
+        let previous = try controller.request("/proxies/Shax")["now"] as? String
         if reload || !files.isEmpty {
+            let oldProviders = known
             do {
                 try write(files)
                 if reload {
@@ -245,19 +252,28 @@ actor Core {
                     try reread(files.keys, next)
                 }
                 _ = try await load(next, patient: false)
+                if previous != server || oldProviders[server] != known[server]
+                    || known[server].map({ files[$0 + ".provider"] != nil }) == true {
+                    try await verify?()
+                }
+                if try controller.request("/proxies/Shax")["now"] as? String != server { try select(server) }
                 current = next
             } catch {
                 // Go on with what worked before.
+                known = oldProviders
                 try? write(old.files.filter { next.files[$0.key] != $0.value })
                 try? write(["config.yaml": old.config])
                 if reload { try? reloadConfiguration() } else { try? reread(files.keys, old) }
+                if let previous { try? select(previous) }
                 throw error
             }
             for name in old.files.keys where next.files[name] == nil {
                 try? FileManager.default.removeItem(at: lifetime.directory.appending(path: name))
             }
+        } else if previous != server {
+            try await verify?()
+            try select(server)
         }
-        if try controller.request("/proxies/Shax")["now"] as? String != server { try select(server) }
     }
 
     private func reloadConfiguration() throws {
@@ -285,18 +301,18 @@ actor Core {
                 let providers = info["providers"] as? [String: [String: Any]]
             {
                 var all: [Server] = []
-                var ids = Set<String>()
+                var ids = [String: String]()
                 var pending = false
                 for (feed, source) in setup.sources.flatMap({ pair in pair.names.map { (pair.feed, $0) } }) {
                     let nodes = providers[source]?["proxies"] as? [[String: Any]] ?? []
                     if nodes.isEmpty { pending = true }
                     for node in nodes {
                         guard let id = node["name"] as? String, id.hasPrefix(feed.prefix),
-                            let type = node["type"] as? String, !ids.contains(id)
+                            let type = node["type"] as? String, ids[id] == nil
                         else { continue }
                         let name = String(id.dropFirst(feed.prefix.count))
                         guard !name.isEmpty else { continue }
-                        ids.insert(id)
+                        ids[id] = source
                         all.append(Server(id: id, city: name, transport: Self.displayType(type)))
                     }
                 }
@@ -334,7 +350,7 @@ actor Core {
     }
 
     func select(_ id: String) throws {
-        guard known.contains(id) else { throw Problem("Select a server from the current subscription.") }
+        guard known[id] != nil else { throw Problem("Select a server from the current subscription.") }
         _ = try controller.request("/proxies/Shax", method: "PUT", body: ["name": id])
         guard try controller.request("/proxies/Shax")["now"] as? String == id else {
             throw Problem("The engine could not select that server.")
@@ -354,17 +370,42 @@ actor Core {
         throw Problem("The local proxy did not start on port \(port).")
     }
 
-    /// Runs outside the actor so live traffic and session checks continue during a slow test.
-    @concurrent nonisolated func latencies(
-        target: String = "https://www.gstatic.com/generate_204"
-    ) async throws -> [String: Int] {
-        guard let encoded = target.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else {
-            throw Problem("Invalid latency URL.")
+    func check(_ id: String, targets: [String] = ServerCheck.targets) async throws -> ServerCheck {
+        guard let provider = known[id] else { return .failed(.missing) }
+        return try await ServerCheck.run(controller, provider: provider, id: id, targets: targets)
+    }
+
+    /// Only used after a failed Whole Mac check. Ask the same engine, with its bound
+    /// encrypted resolvers, rather than looking up the server through the TUN's fake IPs.
+    nonisolated func dnsFailed(for address: String) async throws -> Bool {
+        guard let host = Rule.hostname(address) else { return false }
+        return try await ServerCheck.background { [controller] in
+            let answer = try controller.request("/dns/query?name=\(host)&type=A", timeout: 7, accepting: 500)
+            // NOERROR with no A records is valid for an IPv6-only server.
+            return answer["Status"] as? Int != 0
         }
-        let path = "/group/Shax/delay?timeout=5000&url=\(encoded)&expected=204"
-        // Mihomo answers 504 when no server responds. That is a result, not an engine failure.
-        let result = try controller.request(path, timeout: 45, accepting: 504)
-        return result.compactMapValues { $0 as? Int }
+    }
+
+    /// Limit simultaneous handshakes, especially when many entries share one WebSocket host.
+    func checkServers(
+        _ ids: [String], targets: [String] = ServerCheck.targets,
+        progress: (@MainActor @Sendable (Int) -> Void)? = nil
+    ) async throws -> [String: ServerCheck] {
+        try await withThrowingTaskGroup(of: (String, ServerCheck).self) { group in
+            var results = [String: ServerCheck]()
+            var pending = ids.makeIterator()
+            func enqueue() {
+                guard let id = pending.next() else { return }
+                group.addTask { (id, try await self.check(id, targets: targets)) }
+            }
+            for _ in 0..<min(ids.count, 8) { enqueue() }
+            while let (id, result) = try await group.next() {
+                results[id] = result
+                enqueue()
+                if let progress { await progress(results.count) }
+            }
+            return results
+        }
     }
 
     /// After a long sleep the far ends are gone. Apps open new connections at once instead of waiting on dead ones.
@@ -375,7 +416,15 @@ actor Core {
         guard let down = response["downloadTotal"] as? Int64, let up = response["uploadTotal"] as? Int64 else {
             throw Problem("The proxy engine stopped responding.")
         }
-        return Totals(down: down, up: up)
+        var totals = Totals(down: down, up: up)
+        for connection in response["connections"] as? [[String: Any]] ?? [] {
+            guard let id = connection["id"] as? String,
+                  let chain = connection["chains"] as? [String],
+                  let server = chain.first(where: { known[$0] != nil }),
+                  let bytes = connection["download"] as? Int64 else { continue }
+            totals.proxied[id] = (server, bytes)
+        }
+        return totals
     }
 
     func stop() async {

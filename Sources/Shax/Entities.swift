@@ -35,12 +35,18 @@ struct Server: Identifiable, Equatable, Codable, Sendable {
     var city: String
     let transport: String
     var latency: Int?
+    var checkFailure: CheckFailure?
     /// The provider's name, when someone chose another.
     var original: String?
     var location: String { city }
     var delayText: String {
         guard let latency else { return "—" }
-        return latency > 0 ? "\(latency) ms" : "Failed"
+        return latency > 0 ? "\(latency) ms" : checkFailure?.label ?? "Failed"
+    }
+    var checkHint: String? { latency == 0 ? checkFailure?.message(for: transport) : nil }
+    var latencyRank: Int {
+        guard let latency else { return Int.max - 1 }
+        return latency > 0 ? latency : Int.max
     }
 }
 
@@ -59,16 +65,12 @@ struct Subscription: Identifiable, Codable, Sendable {
     /// Where someone corrected Span's guess about what is a note.
     var noteChoices: [String: Bool]?
     var edits: [String: ServerEdit]?
+    var speedSamples: [SpeedSample]?
     var refresh: Refresh = .daily
     var updated: Date = .now
     /// Fastest first, then untested servers, then failures. Ties keep the provider's order.
     static func fastestFirst(_ servers: [Server]) -> [Server] {
-        func rank(_ server: Server) -> Int {
-            guard let latency = server.latency else { return Int.max - 1 }
-            return latency > 0 ? latency : Int.max
-        }
-        return servers.enumerated()
-            .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
+        servers.sorted { $0.latencyRank < $1.latencyRank }
     }
     var host: String { url?.host ?? "Local profile" }
     var provider: String { "s" + id.uuidString }
@@ -253,6 +255,7 @@ struct Preferences: Codable, Sendable {
         regionOverrides = regionOverrides?.filter { provided.contains($0.key) }
         recentServerIDs?.removeAll { !available.contains($0) }
         homeOrder?.removeAll { !available.contains($0) }
+        for i in feeds.indices { feeds[i].speedSamples?.removeAll { !available.contains($0.server) } }
     }
     var orderedRules: [Rule] {
         policy == .all ? [] : rules.sorted { $0.domain.count > $1.domain.count }
@@ -290,11 +293,19 @@ struct Preferences: Codable, Sendable {
         pruneServerHistory()
         repairSelection()
     }
-    /// `tested` limits the change to servers that took part. Without it, a missing server counts as failed.
-    mutating func updateLatencies(_ values: [String: Int], tested: Set<String>? = nil) {
+    /// Leave servers that didn't take part alone.
+    mutating func recordChecks(_ results: [String: ServerCheck]) {
         for i in feeds.indices {
-            for j in feeds[i].servers.indices where tested?.contains(feeds[i].servers[j].id) ?? true {
-                feeds[i].servers[j].latency = values[feeds[i].servers[j].id] ?? 0
+            for j in feeds[i].servers.indices {
+                guard let result = results[feeds[i].servers[j].id] else { continue }
+                switch result {
+                case .passed(let delay):
+                    feeds[i].servers[j].latency = delay
+                    feeds[i].servers[j].checkFailure = nil
+                case .failed(let reason):
+                    feeds[i].servers[j].latency = 0
+                    feeds[i].servers[j].checkFailure = reason
+                }
             }
         }
     }

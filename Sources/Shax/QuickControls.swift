@@ -157,7 +157,7 @@ struct QuickControls: View {
                 let code = model.prefs.region(for: server)
                 let count = counts[code] ?? 1
                 LocationRow(
-                    code: code, name: Regions.name(code), latency: server.latency, height: 50
+                    code: code, name: Regions.name(code), latency: server.latency, failure: server.checkFailure, height: 50
                 ) {
                     model.connect(to: server.id)
                 } detail: {

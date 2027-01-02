@@ -90,6 +90,10 @@ final class AppModel {
         var patience: Duration?
     }
     @ObservationIgnored var system = System()
+    let speed = SpeedMeasurements()
+    @ObservationIgnored var checkServer: @Sendable (Core, String) async throws -> ServerCheck = { try await $0.check($1) }
+    private var latencyTask: Task<Void, Never>?
+    var testingLatency: Bool { latencyTask != nil }
     private let vault: Vault?
     private var storageReadFailed = false
     private(set) var core: Core?
@@ -409,13 +413,15 @@ final class AppModel {
             case .connection:
                 [
                     "Whole Mac", "Local Proxy", "TUN", "SOCKS5", "Port", "Mode", "Routing", "Network", "Latency", "Traffic",
-                    "Protocol", "VPN", "Network Helper",
+                    "Protocol", "VPN", "Network Helper", "Connection Details", "Test speed", "Estimated download",
                 ]
             case .activity:
                 ["Traffic", "Usage", "Data", "Download", "Upload", "History", "Devices", "Name"]
                     + (prefs.deviceNames ?? [:]).values
             case .settings: ["Settings", "Speeds"]
-            case .servers: ["Servers", "Test Latency"] + servers.flatMap { [$0.city, $0.transport] }
+            case .servers:
+                ["Servers", "Test Latency", "Lowest latency", "Fastest download", "Test speed", "Test top 3"]
+                    + servers.flatMap { [$0.city, $0.transport] }
             case .subscriptions: ["Refresh", "Link", "Import", "Rename"] + prefs.feeds.flatMap { [$0.name, $0.host] }
             case .gateway:
                 ["Router", "DNS", "Sharing", "Wi-Fi", "Allow All Devices", "IP Address", address]
@@ -795,6 +801,11 @@ final class AppModel {
             } catch {
                 guard self.core === core else { return }
                 applied = needs
+                if !servers.contains(where: { $0.id == activeServerID }) {
+                    // Never keep routing through a server the user removed.
+                    lose(error)
+                    return
+                }
                 problem = "Your change is saved, but this connection still uses the earlier version. \(Self.message(for: error))"
             }
         }
@@ -804,8 +815,13 @@ final class AppModel {
 
     private func update(_ engine: Core, wholeMac: Bool, server: Server) async throws {
         let needs = Needs(prefs)
+        let verifyChange = !reconnecting
         try await engine.update(
-            prefs, interface: wholeMac ? link?.interface : nil, routing: try await routing(), server: server.id)
+            prefs, interface: wholeMac ? link?.interface : nil, routing: try await routing(), server: server.id
+        ) {
+            // A mode change checks the server once the new network session is ready.
+            if verifyChange { try await self.verify(server, on: engine) }
+        }
         guard core === engine else { return }
         applied = needs
         if activeServerID != server.id {
@@ -823,18 +839,37 @@ final class AppModel {
         prefs = update
     }
 
+    private func verify(_ server: Server, on engine: Core) async throws {
+        var result = try await checkServer(engine, server.id)
+        if network != nil, result == .failed(.timeout) || result == .failed(.connection),
+            let feed = prefs.feed(of: server.id)
+        {
+            let details = await connectionDetails(of: feed)
+            let address = prefs.connection(of: server.id)[.address] ?? details[feed.original(server.id)]?[.address]
+            if let address, (try? await engine.dnsFailed(for: address)) == true { result = .failed(.dns) }
+        }
+        try Task.checkCancellation()
+        guard core === engine else { throw CancellationError() }
+        prefs.recordChecks([server.id: result])
+        if case .failed(let reason) = result {
+            throw Problem(reason.message(for: server.transport))
+        }
+    }
+
     func pick(_ id: String) {
-        guard !busy, servers.contains(where: { $0.id == id }) else { return }
+        guard !busy, let server = servers.first(where: { $0.id == id }) else { return }
         if let core {
             operation = "Switching…"
             Task {
-                defer { operation = nil }
+                defer { if self.core === core { operation = nil } }
                 await catchUp()
                 do {
+                    try await verify(server, on: core)
                     try await core.select(id)
+                    guard self.core === core else { return }
                     activeServerID = id
                     choose(id)
-                } catch { report(error) }
+                } catch { if self.core === core { report(error) } }
             }
         } else {
             choose(id)
@@ -851,33 +886,36 @@ final class AppModel {
     }
 
     func testLatency() {
-        guard !busy, !servers.isEmpty else { return }
+        if let latencyTask { latencyTask.cancel(); return }
+        guard !busy, !servers.isEmpty, !speed.running else { return }
         #if DEBUG
             if isDemo {
-                let values = servers.map { ($0.id, max(1, ($0.latency ?? 30) + Int.random(in: -3...3))) }
-                prefs.updateLatencies(Dictionary(uniqueKeysWithValues: values))
+                let values = servers.map { ($0.id, ServerCheck.passed(max(1, ($0.latency ?? 30) + Int.random(in: -3...3)))) }
+                prefs.recordChecks(Dictionary(uniqueKeysWithValues: values))
                 return
             }
         #endif
         operation = "Testing…"
         let temporary = core == nil
         let engine = core ?? Core()
-        Task {
+        latencyTask = Task {
             do {
                 await catchUp()
-                // Servers that arrive during the test weren't part of it.
-                let tested = Set(servers.map(\.id))
+                let tested = servers.map(\.id)
                 if temporary { _ = try await engine.launch(prefs) }
-                let values = try await engine.latencies()
-                prefs.updateLatencies(values, tested: tested)
-            } catch { report(error) }
+                let results = try await engine.checkServers(tested)
+                try Task.checkCancellation()
+                prefs.recordChecks(results)
+            } catch { if !Task.isCancelled && (temporary || core === engine) { report(error) } }
             if temporary { await engine.stop() }
-            operation = nil
+            latencyTask = nil
+            if operation == "Testing…" { operation = nil }
         }
     }
 
     func setConnected(_ on: Bool, share: Bool = false) {
         guard !busy, on != connected else { return }
+        speed.reset()
         if on, recovery != nil { return retry() }
         loss = nil
         if !on {
@@ -1120,6 +1158,9 @@ final class AppModel {
             operation = "Starting network…"
             try await startNetwork(plan, engine)
         }
+        operation = "Checking server…"
+        try await verify(chosen, on: engine)
+        if let network, !network.ready { throw network.failure() }
         let first = try await engine.totals()
         try Task.checkCancellation()
         attempt = nil
@@ -1143,6 +1184,7 @@ final class AppModel {
                     misses += 1
                     let latest = try await engine.totals()
                     try Task.checkCancellation()
+                    if let self { speed.observe(latest, since: last, model: self) }
                     self?.rates.append(latest.since(last))
                     if (self?.rates.count ?? 0) > 60 { self?.rates.removeFirst() }
                     self?.ledger.add(latest.added(since: last))
@@ -1240,6 +1282,7 @@ final class AppModel {
     /// Replace the network session and keep the engine, its server and its traffic history.
     /// `failure` tells someone that the earlier plan is back. Without it there is no going back.
     private func reconnect(to next: Plan, or failure: String?, undo: @escaping (inout Preferences) -> Void = { _ in }) {
+        speed.reset()
         #if DEBUG
             if isDemo { return reconnectDemo(to: next) }
         #endif
@@ -1291,11 +1334,14 @@ final class AppModel {
         if await engine.port != plan.port { try await engine.listen(port: plan.port) }
         guard core === engine else { throw CancellationError() }
         if plan.wholeMac { try await startNetwork(plan, engine) }
+        try await verify(server, on: engine)
+        if let network, !network.ready { throw network.failure() }
         running = plan
         remember(plan)
     }
 
     private func disconnect(quietly: Bool = false) async {
+        speed.reset()
         attempt = nil
         operation = quietly && recovery != nil ? "Reconnecting…" : "Disconnecting…"
         monitor?.cancel()
@@ -1366,12 +1412,16 @@ final class AppModel {
             return
         }
         usage = Usage()
+        speed.reset()
+        if prefs.hasSpeeds { prefs.clearSpeeds() }
         (unsavedSince, historyUnsaved) = (nil, false)
     }
 
     func shutdown() {
         saveUsage()
+        speed.cancel()
         maintenance?.cancel()
+        latencyTask?.cancel()
         attempt?.cancel()
         recovery?.cancel()
         monitor?.cancel()

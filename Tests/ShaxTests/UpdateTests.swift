@@ -148,6 +148,13 @@ struct UpdateTests {
         }
     }
 
+    @Test func anUpdateCanCrossIntoDoubleDigitMinorVersions() async throws {
+        let lab = Lab()
+        let updates = try updater(lab, current: "0.9.1", offering: "0.10.0", lab.zip("0.10.0"))
+        await updates.check()
+        #expect(updates.step == .ready("0.10.0") && updates.trouble == nil)
+    }
+
     @Test func olderOrUnsupportedVersionsAreIgnored() async throws {
         let lab = Lab()
         let zip = try lab.zip("0.8.0")

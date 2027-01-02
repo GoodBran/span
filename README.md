@@ -2,9 +2,9 @@
 
 # Span for Mac
 
-Bring your own servers. Compare latency, switch locations from the menu bar, and decide which domains go through your proxy.
+Bring your own servers. Compare latency and download speed, switch locations from the menu bar, and decide which domains go through your proxy.
 
-**[Download for Mac](https://github.com/GoodBran/span/releases/download/v0.9.1/Span-0.9.1-macOS-universal.zip)** · [Website](https://span.goodbran.com/) · [Setup](https://span.goodbran.com/support/) · [Privacy](https://span.goodbran.com/privacy/) · [Releases](https://github.com/GoodBran/span/releases)
+**[Download for Mac](https://github.com/GoodBran/span/releases/download/v0.10.0/Span-0.10.0-macOS-universal.zip)** · [Website](https://span.goodbran.com/) · [Setup](https://span.goodbran.com/support/) · [Privacy](https://span.goodbran.com/privacy/) · [Releases](https://github.com/GoodBran/span/releases)
 
 One signed, notarized app for **Apple silicon and Intel** Macs running **macOS 15 or later**.
 
@@ -13,6 +13,8 @@ One signed, notarized app for **Apple silicon and Intel** Macs running **macOS 1
 1. Unzip Span and move it to Applications. Later versions arrive with one click. To replace 0.7.1 or earlier, disconnect and quit Span first. Your profiles and settings stay.
 2. Choose **Add Link** or **Import File**. Review your subscription, then choose a location and server.
 3. Click **Connect** and approve the [Network Helper](https://span.goodbran.com/support/#helper) once. Your whole Mac now uses Span. To use it only in some apps, without the helper, turn off **Use Span for this whole Mac** in **Settings → Connection**.
+
+In **Locations**, choose **Test speed** beside a server or **Test top 3** to compare the quickest responders. Each test downloads up to 8 MB. Click the connection status to see the estimate alongside live activity. [How speed tests work](https://span.goodbran.com/support/#speed)
 
 Span uses provider labels and an offline map to group servers. Correct any location with the map button beside a server. Set domain rules in **Settings → Rules**, or import a Clash, Surge-style or plain rule list from a link or file.
 

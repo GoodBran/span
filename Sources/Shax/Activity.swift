@@ -63,7 +63,7 @@ struct ActivityView: View {
             Button("Cancel", role: .cancel) {}
             Button("Clear History", role: .destructive, action: model.clearHistory)
         } message: {
-            Text("This removes the saved totals for this Mac and every device. The names you gave devices stay.")
+            Text("This removes saved speed estimates and traffic totals for this Mac and every device. The names you gave devices stay.")
         }
     }
 
@@ -144,7 +144,9 @@ struct ActivityView: View {
                     : "Only traffic that goes through Span. Kept on this Mac for \(Usage.kept) days."
             ).font(.system(size: 13)).foregroundStyle(model.historyUnsaved ? p.orange : p.muted)
             Spacer()
-            Action(name: "Clear History…", kind: .text, height: 22, enabled: !model.usage.isEmpty) { confirmClear = true }
+            Action(name: "Clear History…", kind: .text, height: 22, enabled: !model.usage.isEmpty || model.prefs.hasSpeeds) {
+                confirmClear = true
+            }
         }
     }
 }

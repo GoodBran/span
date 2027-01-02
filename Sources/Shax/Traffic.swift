@@ -41,11 +41,13 @@ struct PortEditor: View {
 
 struct TrafficPlot: View {
     let rates: [Rates]
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        let p = Paint(scheme)
         Chart {
-            trace("Download", .blue, \.down)
-            trace("Upload", .teal, \.up)
+            trace("Download", p.accent, \.down)
+            trace("Upload", p.upload, \.up)
         }
         .chartXScale(domain: 0...59)
         .chartYScale(domain: 0...max(1024, rates.map { max($0.down, $0.up) }.max() ?? 0))

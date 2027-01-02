@@ -8,9 +8,10 @@ struct ConnectionDetails: View {
     private var p: Paint { Paint(scheme) }
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 14) {
             HStack {
                 Text(correcting ? "Location Label" : "Connection Details").font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(p.strong).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if !correcting {
                     Button("Show Activity") {
@@ -25,37 +26,124 @@ struct ConnectionDetails: View {
             if correcting, let server = model.selected {
                 RegionPicker(model: model, server: server) { correcting = false }
             } else {
-                HStack(spacing: 13) {
-                    MapArea(code: model.regionCode, w: 70, h: 52).clipShape(RoundedRectangle(cornerRadius: 12))
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(Regions.name(model.regionCode)).font(.system(size: 22, weight: .semibold))
-                        Text(model.serverLine).foregroundStyle(p.muted).help(model.serverLine)
-                            .textSelection(.enabled)
-                    }.lineLimit(1).truncationMode(.middle)
-                    Spacer()
-                    MergeMark(state: model.linkState, size: 30)
-                    Text(model.menuStatus).fontWeight(.medium).fixedSize()
-                }
-                metrics
+                serverHeader
+                VStack(spacing: 0) {
+                    if let server = model.selected { speedEstimate(server) }
+                    if model.connected {
+                        Line()
+                        metrics
+                    }
+                }.padding(.horizontal, 18).paper()
                 settings
             }
-        }.padding(24).frame(width: 612)
+        }.padding(22).frame(width: 612)
             .background(p.background)
+            .task {
+                while !Task.isCancelled {
+                    model.speed.refreshNetwork(model)
+                    try? await Task.sleep(for: .seconds(5))
+                }
+            }
+    }
+
+    private var serverHeader: some View {
+        HStack(spacing: 12) {
+            MapArea(code: model.regionCode, w: 64, h: 48).clipShape(RoundedRectangle(cornerRadius: 12))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(Regions.name(model.regionCode)).font(.system(size: 21, weight: .semibold)).foregroundStyle(p.strong)
+                Text(model.serverLine).foregroundStyle(p.muted).help(model.serverLine).textSelection(.enabled)
+            }.lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 0)
+            VStack(alignment: .trailing, spacing: 2) {
+                HStack(spacing: 6) {
+                    MergeMark(state: model.linkState, size: 20)
+                    Text(model.menuStatus).fontWeight(.medium).foregroundStyle(p.strong)
+                }
+                if let server = model.selected, let latency = server.latency {
+                    Text(latency > 0 ? "\(server.delayText) latency" : server.delayText)
+                        .font(.system(size: 12.5)).monospacedDigit().foregroundStyle(latency > 0 ? p.muted : p.red)
+                        .help(server.checkHint ?? "Last latency check")
+                }
+            }.fixedSize()
+        }
+    }
+
+    private func speedEstimate(_ server: Server) -> some View {
+        let meter = model.speed
+        return TimelineView(.everyMinute) { tick in
+            let now = max(Date.now, tick.date)
+            let sample = model.prefs.speeds(on: meter.network, at: now)[server.id]
+            let failure = meter.failedID == server.id ? meter.message : nil
+            HStack(spacing: 12) {
+                if meter.running {
+                    ProgressView().controlSize(.small)
+                    testNote(meter.progress ?? "Preparing download…")
+                } else if let sample {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(sample.observed ? "Observed download" : "Estimated download").fontWeight(.medium)
+                            Text("·")
+                            Text(sample.age(at: now))
+                            if let failure {
+                                Text("Last test failed").foregroundStyle(p.red).help(failure)
+                            }
+                        }.font(.system(size: 13)).foregroundStyle(p.muted)
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            Text(sample.number).font(.system(size: 32, weight: .semibold)).monospacedDigit()
+                                .contentTransition(.numericText())
+                            Text("Mbps").font(.system(size: 16, weight: .medium))
+                        }.foregroundStyle(p.accent)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .help(sample.observed ? "Based on sustained downloads through this server." : "Measured with a speed test.")
+                } else if let failure {
+                    Image(systemName: "exclamationmark.circle").font(.title2).foregroundStyle(p.red)
+                    testNote(failure)
+                } else {
+                    Image(systemName: "gauge.with.dots.needle.50percent").font(.system(size: 23)).foregroundStyle(p.accent)
+                    testNote("Downloads a test file for up to 3 seconds.")
+                }
+                Spacer(minLength: 0)
+                VStack(spacing: 4) {
+                    Action(
+                        name: meter.running ? "Cancel" : meter.actionTitle(for: server.id, sample: sample),
+                        kind: meter.running || sample != nil ? .secondary : .primary, wide: 110, height: 32,
+                        enabled: meter.running || (!model.busy && model.hasEngine)
+                    ) {
+                        if meter.running { meter.cancel() } else { meter.start(model, servers: [server]) }
+                    }
+                    if !meter.running {
+                        Text("Up to 8 MB").font(.system(size: 12)).foregroundStyle(p.muted)
+                    }
+                }.help(meter.running ? "Cancel testing" : "Download up to 8 MB over this server for up to 3 seconds.")
+            }.frame(minHeight: 84)
+        }
+    }
+
+    private func testNote(_ subtitle: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Download speed").font(.system(size: 15, weight: .semibold)).foregroundStyle(p.strong)
+            Text(subtitle).font(.system(size: 12.5)).foregroundStyle(p.muted).lineLimit(2).help(subtitle)
+        }
     }
 
     private func metric(_ title: String, _ value: String, _ icon: String, _ color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Label(title, systemImage: icon).foregroundStyle(color).font(.system(size: 13, weight: .medium))
-            Text(value).font(.system(size: 21, weight: .semibold)).monospacedDigit()
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 5) {
+                Image(systemName: icon).foregroundStyle(color)
+                Text(title).foregroundStyle(p.muted)
+            }.font(.system(size: 12.5, weight: .medium))
+            Text(value).font(.system(size: 19, weight: .semibold)).foregroundStyle(p.strong).monospacedDigit()
         }.frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
     }
 
     private var metrics: some View {
         let latest = model.rates.last ?? .zero
         return VStack(spacing: 0) {
             HStack {
-                metric("Download", Rates.speed(latest.down), "arrow.down.circle.fill", p.accent)
-                metric("Upload", Rates.speed(latest.up), "arrow.up.circle.fill", p.green)
+                metric("Live download", Rates.speed(latest.down), "arrow.down.circle.fill", p.accent)
+                metric("Live upload", Rates.speed(latest.up), "arrow.up.circle.fill", p.upload)
                 TimelineView(.everyMinute) { time in
                     metric(
                         "Duration", model.started.map { QuickControls.elapsed(time.date.timeIntervalSince($0)) } ?? "—",
@@ -67,25 +155,25 @@ struct ConnectionDetails: View {
                 ) {
                     model.trafficExpanded.toggle()
                 }
-            }.padding(.horizontal, 20).padding(.vertical, 14)
+            }.padding(.vertical, 12)
             if model.trafficExpanded {
                 ZStack {
-                    VStack {
-                        ForEach(0..<3, id: \.self) { _ in
-                            Line()
-                            Spacer()
-                        }
+                    VStack(spacing: 0) {
+                        Line()
+                        Spacer()
+                        Line()
+                        Spacer()
+                        Line()
                     }
                     TrafficPlot(rates: model.rates)
-                }.frame(height: 64).clipped()
+                }.frame(height: 64)
                 HStack {
                     Text("60 seconds ago")
                     Spacer()
                     Text("Now")
-                }.font(.system(size: 12)).foregroundStyle(p.muted)
-                    .padding(.horizontal, 20).padding(.bottom, 9).padding(.top, 4)
+                }.font(.system(size: 12)).foregroundStyle(p.muted).padding(.bottom, 11).padding(.top, 5)
             }
-        }.paper()
+        }
     }
 
     private var settings: some View {
@@ -95,13 +183,11 @@ struct ConnectionDetails: View {
                 name: "Connection", value: "\(model.wholeMac ? "Whole Mac" : "Local proxy")  ·  \(model.prefs.policy.rawValue)",
                 symbol: "network", height: 36)
             Line()
-            Detail(
-                name: "Protocol & latency",
-                value: "\(model.selected?.transport ?? "—")  ·  \(model.selected?.delayText ?? "—")",
-                symbol: "waveform.path.ecg", height: 36)
+            Detail(name: "Protocol", value: model.selected?.transport ?? "—", symbol: "waveform.path.ecg", height: 36)
             Line()
-            HStack {
-                Label("HTTP / SOCKS5", systemImage: "point.3.connected.trianglepath.dotted")
+            HStack(spacing: 11) {
+                Image(systemName: "point.3.connected.trianglepath.dotted").frame(width: 20).foregroundStyle(p.muted)
+                Text("HTTP / SOCKS5")
                 Spacer()
                 CopyAddress(address: model.localAddress)
             }
@@ -122,9 +208,8 @@ struct ConnectionDetails: View {
                     NextArrow()
                 }
             }.buttonStyle(Tap()).disabled(model.selected == nil)
-            Line()
-            Detail(name: "Exit location", value: "Unchecked", symbol: "globe", height: 36)
-                .help("Span uses the server name and never contacts an IP location service.")
+                .help("Edit the map label. Span doesn’t check your exit location with an IP location service.")
+                .accessibilityHint("Edit the label on the map. The exit location is unverified.")
         }.padding(.horizontal, 18).paper()
     }
 }
